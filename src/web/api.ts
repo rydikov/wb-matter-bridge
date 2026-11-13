@@ -1,4 +1,5 @@
 import type { AppConfig, DeviceDraftResponse, MatterDeviceConfig, MqttTopicInfo, ValidationResult } from "../shared/types";
+import type { ControllerSnapshot } from "../shared/controllerTypes";
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, init);
@@ -14,6 +15,11 @@ const json = (body: unknown): RequestInit => ({
 });
 
 export const api = {
+  getController: () => request<ControllerSnapshot>("/api/v1/controller/devices"),
+  commissionDevice: (name: string, pairingCode: string) => request<ControllerSnapshot>("/api/v1/controller/devices", json({ name, pairingCode })),
+  renameControllerDevice: (id: string, name: string) => request<ControllerSnapshot>(`/api/v1/controller/devices/${encodeURIComponent(id)}`, { ...json({ name }), method: "PUT" }),
+  removeControllerDevice: (id: string) => request<ControllerSnapshot>(`/api/v1/controller/devices/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  controlDevice: (id: string, control: string, value: string) => request<ControllerSnapshot>(`/api/v1/controller/devices/${encodeURIComponent(id)}/controls/${encodeURIComponent(control)}`, json({ value })),
   getDevices: () => request<DeviceDraftResponse>("/api/v1/devices"),
   getTopics: () => request<MqttTopicInfo[]>("/api/v1/mqtt/topics"),
   getConfig: () => request<AppConfig>("/api/v1/config"),

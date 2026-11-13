@@ -3,8 +3,9 @@ import QRCode from "qrcode";
 import { deviceTemplates, templateFor, type AttributeDefinition } from "../shared/deviceTemplates";
 import type { AttributeBinding, DeviceDraftResponse, MatterDeviceConfig, MatterDeviceType, MqttTopicInfo } from "../shared/types";
 import { api } from "./api";
+import { ControllerPage } from "./ControllerPage";
 
-type Tab = "devices" | "mqtt" | "commissioning";
+type Tab = "devices" | "mqtt" | "commissioning" | "controller";
 type EditableDevice = Omit<MatterDeviceConfig, "id" | "endpointId"> & { id?: string; endpointId?: number | null };
 
 export function App() {
@@ -80,6 +81,7 @@ export function App() {
       <div className="brand"><span className="brand-mark">WB</span><div><strong>Matter Bridge</strong><small>Wiren Board 8</small></div></div>
       <nav>
         <Nav active={tab === "devices"} onClick={() => setTab("devices")} icon="◫">Устройства</Nav>
+        <Nav active={tab === "controller"} onClick={() => setTab("controller")} icon="⇄">Сторонние Matter</Nav>
         <Nav active={tab === "mqtt"} onClick={() => setTab("mqtt")} icon="⌁">MQTT-топики</Nav>
         <Nav active={tab === "commissioning"} onClick={() => setTab("commissioning")} icon="◇">Подключение Matter</Nav>
       </nav>
@@ -102,6 +104,7 @@ export function App() {
         onDiscard={() => run(async () => { if (draft) setDraft(await api.discard(draft.draftRevision)); })}
       />}
       {tab === "mqtt" && <MqttPage topics={topics} status={status} config={config} />}
+      {tab === "controller" && <ControllerPage />}
       {tab === "commissioning" && <CommissioningPage data={commissioning} onOpen={() => run(async () => {
         setCommissioning(await api.openCommissioning());
       })} onReset={() => run(async () => {
@@ -216,10 +219,10 @@ function BindingFields({ definition, binding, topics, onChange }: { definition: 
 function MqttPage({ topics, status, config }: { topics: MqttTopicInfo[]; status: any; config: any }) {
   const [filter, setFilter] = useState("");
   const visible = useMemo(() => topics.filter(topic => topic.topic.toLowerCase().includes(filter.toLowerCase())), [topics, filter]);
-  return <><PageHeader eyebrow="Источник данных" title="MQTT-топики" description="Каталог предназначен для выбора ссылок и не создаёт Matter-устройства автоматически." />
+  return <><PageHeader eyebrow="Источник данных" title="MQTT-топики" />
     <div className="stats"><Stat label="Broker" value={status?.mqtt.url ?? config?.mqtt.url ?? "—"} /><Stat label="Состояние" value={status?.mqtt.connected ? "Подключён" : "Недоступен"} good={status?.mqtt.connected} /><Stat label="Controls" value={String(topics.length)} /></div>
     <div className="panel"><div className="panel-toolbar"><input className="search" placeholder="Фильтр по MQTT-топику" value={filter} onChange={e => setFilter(e.target.value)} /></div>
-      <div className="topic-list">{visible.map(topic => <div className="topic-row" key={topic.topic}><div><strong className="mono">{topic.topic}</strong><small>{String(topic.metadata.title ?? topic.metadata.type ?? "WB control")}</small></div><code>{topic.value ?? "—"}</code><span>{topic.error ? <span className="pill warn">{topic.error}</span> : <span className="pill ok">OK</span>}</span><time>{topic.updatedAt ? new Date(topic.updatedAt).toLocaleTimeString("ru") : "—"}</time></div>)}</div>
+      <div className="topic-list">{visible.map(topic => <div className="topic-row" key={topic.topic}><div><strong className="mono">{topic.topic}</strong><small>{mqttTitle(topic)}</small></div><code>{topic.value ?? "—"}</code><span>{topic.error ? <span className="pill warn">{topic.error}</span> : <span className="pill ok">OK</span>}</span><time>{topic.updatedAt ? new Date(topic.updatedAt).toLocaleTimeString("ru") : "—"}</time></div>)}</div>
     </div></>;
 }
 
@@ -232,7 +235,7 @@ function CommissioningPage({ data, onOpen, onReset }: { data: any; onOpen(): voi
   </>;
 }
 
-function PageHeader({ eyebrow, title, description, children }: { eyebrow: string; title: string; description: string; children?: React.ReactNode }) { return <header className="page-header"><div><small>{eyebrow}</small><h1>{title}</h1><p>{description}</p></div>{children}</header>; }
+function PageHeader({ eyebrow, title, description, children }: { eyebrow: string; title: string; description?: string; children?: React.ReactNode }) { return <header className="page-header"><div><small>{eyebrow}</small><h1>{title}</h1>{description && <p>{description}</p>}</div>{children}</header>; }
 function Nav({ active, icon, onClick, children }: { active: boolean; icon: string; onClick(): void; children: React.ReactNode }) { return <button className={active ? "active" : ""} onClick={onClick}><span>{icon}</span>{children}</button>; }
 function StatusDot({ ok, label }: { ok: boolean; label: string }) { return <div><i className={ok ? "ok" : ""} />{label}</div>; }
 function Stat({ label, value, good }: { label: string; value: string; good?: boolean }) { return <div className="stat"><small>{label}</small><strong className={good ? "good" : ""}>{value}</strong></div>; }
@@ -258,4 +261,14 @@ function newDevice(type: MatterDeviceType): EditableDevice {
     name: "", room: "", type,
     attributes: Object.fromEntries(template.attributes.filter(attribute => attribute.required).map(attribute => [attribute.key, defaultBinding(attribute)])),
   };
+}
+
+function mqttTitle(topic: MqttTopicInfo): string {
+  const title = topic.metadata.title;
+  if (title && typeof title === "object") {
+    const localized = title as Record<string, unknown>;
+    if (typeof localized.ru === "string") return localized.ru;
+    if (typeof localized.en === "string") return localized.en;
+  }
+  return typeof title === "string" ? title : String(topic.metadata.type ?? "WB control");
 }
