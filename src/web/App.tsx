@@ -70,7 +70,6 @@ export function App() {
     <a className="skip-link" href="#main-content">Перейти к содержимому</a>
     <aside className="sidebar">
       <div className="brand"><span className="brand-mark"><WayBridge /></span><div className="sidebar-label"><strong>Matter Bridge</strong><small>WIREN BOARD</small></div></div>
-      <div className="workspace-label sidebar-label">Локальный мост <span>WB 8</span></div>
       <nav aria-label="Основная навигация">
         <Nav active={tab === "devices"} onClick={() => setTab("devices")} icon={Boxes}>Устройства</Nav>
         <Nav active={tab === "controller"} onClick={() => setTab("controller")} icon={Cable}>Сторонние Matter</Nav>
@@ -80,13 +79,13 @@ export function App() {
       <div className="sidebar-bottom"><div className="connection-summary" aria-label="Состояние сервисов">
         <div title={status?.mqtt.connected ? "MQTT подключён" : "MQTT недоступен"}><Radio size={15} /><span className="sidebar-label">MQTT</span><StatusDot ok={status?.mqtt.connected} label={status?.mqtt.connected ? "На связи" : "Нет связи"} /></div>
         <div title={status?.matter.started ? "Matter запущен" : "Matter недоступен"}><Cpu size={15} /><span className="sidebar-label">Matter</span><StatusDot ok={status?.matter.started} label={status?.matter.started ? "Запущен" : "Ожидание"} /></div>
-      </div><div className="sidebar-footer"><span className="sidebar-label">Локальная инфраструктура</span><button className="icon-button collapse-button" title={collapsed ? "Развернуть меню" : "Свернуть меню"} aria-label={collapsed ? "Развернуть меню" : "Свернуть меню"} aria-expanded={!collapsed} onClick={() => { setCollapsed(!collapsed); savePreference("wb-sidebar", collapsed ? "expanded" : "collapsed"); }}>{collapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}</button></div></div>
+      </div><div className="sidebar-footer"><button className="icon-button collapse-button" title={collapsed ? "Развернуть меню" : "Свернуть меню"} aria-label={collapsed ? "Развернуть меню" : "Свернуть меню"} aria-expanded={!collapsed} onClick={() => { setCollapsed(!collapsed); savePreference("wb-sidebar", collapsed ? "expanded" : "collapsed"); }}>{collapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}</button></div></div>
     </aside>
     <div className="workspace"><header className="toolbar"><div className="breadcrumbs"><House size={14} /><span>Matter Bridge</span><ChevronRight size={12} /><strong>{sections[tab]}</strong></div><div className="toolbar-right"><span className="toolbar-live"><StatusDot ok={live} label={live ? "Синхронизировано" : "Соединение…"} /></span><div className="theme-control">{theme === "dark" ? <Moon size={14} /> : theme === "light" ? <Sun size={14} /> : <Monitor size={14} />}<select aria-label="Тема интерфейса" value={theme} onChange={event => setTheme(event.target.value)}><option value="system">Системная</option><option value="dark">Тёмная</option><option value="light">Светлая</option></select></div></div></header>
     <main className="content" id="main-content">
       {error && !editor && <div className="alert" role="alert"><pre>{error}</pre><button className="icon-button" aria-label="Закрыть ошибку" onClick={() => setError("")}>×</button></div>}
       {loadError && <div className="alert" role="alert"><span>Не удалось обновить данные: {loadError}</span><button className="button ghost" onClick={() => void refresh()}>Повторить</button></div>}
-      {!live && draft && <div className="connection-banner" role="status"><Unplug size={16} />Поток событий недоступен. Показаны последние полученные данные. Переподключение автоматически.</div>}
+      {!live && draft && <div className="connection-banner" role="status"><Unplug size={16} />Нет связи с сервером. Переподключение…</div>}
       {!draft && !loadError && <Loading label="Подключение к Matter Bridge…" />}
       {tab === "devices" && <DevicesPage
         draft={draft} topics={topics} matterStarted={Boolean(status?.matter.started)} mqttConnected={Boolean(status?.mqtt.connected)} busy={busy}
@@ -122,21 +121,21 @@ function DevicesPage(props: {
   const byTopic = useMemo(() => new Map(props.topics.map(topic => [topic.topic, topic])), [props.topics]);
   const healthy = devices.filter(device => deviceHealth(device, byTopic).ok && props.mqttConnected).length;
   return <>
-    <PageHeader eyebrow="Matter-модель" title="Устройства" description="Только созданные здесь устройства публикуются в Matter.">
+    <PageHeader title="Устройства">
       <button className="button primary" disabled={!props.draft || props.busy} onClick={props.onCreate}><Plus size={16} />Создать устройство</button>
     </PageHeader>
-    <div className="stats device-stats"><Stat label="Устройства моста" value={devices.length} detail="Созданы вручную" /><Stat label="Получают MQTT-данные" value={healthy} good={healthy > 0} /><Stat label="Ревизия конфигурации" value={<span className="mono">{props.draft ? `r${props.draft.configRevision}` : "—"}</span>} detail={props.draft?.dirty ? "Есть изменения в черновике" : "Конфигурация применена"} /></div>
+    <div className="stats device-stats"><Stat label="Устройства моста" value={devices.length} /><Stat label="Получают MQTT-данные" value={healthy} good={healthy > 0} /><Stat label="Ревизия конфигурации" value={<span className="mono">{props.draft ? `r${props.draft.configRevision}` : "—"}</span>} /></div>
     {props.draft?.dirty && <div className="draft-bar">
-      <span><strong>Есть неприменённые изменения</strong><small>Проверьте изменения endpoints перед применением.</small></span>
+      <span><strong>Есть неприменённые изменения</strong></span>
       <div><button className="button ghost" disabled={props.busy} onClick={props.onDiscard}>Отменить</button><button className="button accent" disabled={props.busy} onClick={props.onApply}>Проверить и применить</button></div>
     </div>}
-    {!props.draft ? <div className="empty"><p>Данные устройств ещё не загружены.</p></div> : !devices.length ? <EmptyState icon={Boxes} title="Пока нет Matter-устройств"><p>Создайте устройство и свяжите его атрибуты с MQTT-топиками.</p><button className="button primary" onClick={props.onCreate}><Plus size={16} />Создать первое устройство</button></EmptyState>
+    {!props.draft ? <div className="empty"><p>Данные устройств ещё не загружены.</p></div> : !devices.length ? <EmptyState icon={Boxes} title="Пока нет Matter-устройств"><button className="button primary" onClick={props.onCreate}><Plus size={16} />Создать первое устройство</button></EmptyState>
       : <section className="panel"><div className="panel-toolbar"><div className="search-field"><Search size={16} /><input aria-label="Поиск устройств" placeholder="Найти устройство или помещение…" value={search} onChange={event => setSearch(event.target.value)} /></div><span className="muted-text">{visible.length} устройств</span></div><div className="table-overflow"><table className="device-table"><thead><tr><th>Устройство</th><th>Тип</th><th>Endpoint</th><th>Атрибуты</th><th>Состояние</th><th><span className="sr-only">Действия</span></th></tr></thead><tbody>
         {visible.map(device => {
           const health = deviceHealth(device, byTopic);
           const Icon = iconFor(device.type);
           return <tr key={device.id}>
-            <td><span className="device-name"><span className="device-icon"><Icon size={18} /></span><span><strong>{device.name}</strong><small>{device.room || "Помещение не указано"}</small></span></span></td>
+            <td><span className="device-name"><span className="device-icon"><Icon size={18} /></span><span><strong>{device.name}</strong>{device.room && <small>{device.room}</small>}</span></span></td>
             <td>{deviceTemplates[device.type].label}</td>
             <td className="mono">{device.endpointId === null ? <span className="muted-text">Не назначен</span> : <span className="endpoint-id">{device.endpointId}</span>}</td>
             <td className="mono">{Object.keys(device.attributes).length}</td>
@@ -144,7 +143,7 @@ function DevicesPage(props: {
             <td><span className="row-actions"><button className="icon-button" disabled={props.busy} title={`Редактировать ${device.name}`} aria-label={`Редактировать ${device.name}`} onClick={() => props.onEdit(device)}><Pencil size={15} /></button><button className="icon-button danger" disabled={props.busy} title={`Удалить ${device.name}`} aria-label={`Удалить ${device.name}`} onClick={() => props.onDelete(device)}><Trash2 size={15} /></button></span></td>
           </tr>;
         })}
-        </tbody></table></div>{!visible.length && <EmptyState icon={Search} title="Устройства не найдены"><p>Попробуйте другое название или помещение.</p></EmptyState>}<footer className="table-footer"><span>Только явно созданные устройства</span><span>MQTT → Matter</span></footer></section>}
+        </tbody></table></div>{!visible.length && <EmptyState icon={Search} title="Устройства не найдены" />}</section>}
 
   </>;
 }
@@ -176,7 +175,7 @@ function DeviceEditor({ device: initial, topics, busy, error, onCancel, onSave }
             <label>Название<input maxLength={32} value={device.name} onChange={e => setDevice({ ...device, name: e.target.value })} placeholder="Свет в гостиной" /></label>
             <label>Помещение<input maxLength={32} value={device.room ?? ""} onChange={e => setDevice({ ...device, room: e.target.value })} placeholder="Гостиная" /></label></div>
         </div></section>
-        <section className="form-section"><div className="section-number">2</div><div className="section-content"><h3>Отслеживаемые атрибуты</h3><p className="muted">Каждый атрибут получает собственный state topic и, если он управляемый, command topic.</p>
+        <section className="form-section"><div className="section-number">2</div><div className="section-content"><h3>Атрибуты</h3>
           <datalist id="mqtt-topics">{topicNames.map(topic => <option key={topic} value={topic} />)}</datalist>
           <div className="bindings">{template.attributes.map(definition => {
             const binding = device.attributes[definition.key];
@@ -190,7 +189,6 @@ function DeviceEditor({ device: initial, topics, busy, error, onCancel, onSave }
         <section className="form-section"><div className="section-number">3</div><div className="section-content"><h3>Предпросмотр endpoint</h3>
           <div className="endpoint-preview"><span className="mono">{initial.endpointId ?? "новый ID после применения"}</span><span>{deviceTemplates[device.type].label}</span>
             {initial.id && initial.type !== device.type && <strong>Endpoint {initial.endpointId} будет удалён, затем будет создан новый endpoint.</strong>}
-            {(!initial.id || initial.type === device.type) && <small>{initial.id ? "Имя и MQTT bindings сохраняют endpoint ID." : "Endpoint ID будет назначен при проверке черновика."}</small>}
           </div>
         </div></section>
       </div>
@@ -218,9 +216,9 @@ function BindingFields({ definition, binding, topics, onChange }: { definition: 
 function CommissioningPage({ data, busy, onOpen, onReset }: { data: any; busy: boolean; onOpen(): void; onReset(): void }) {
   const [qr, setQr] = useState("");
   useEffect(() => { let disposed = false; setQr(""); if (data?.qrPairingCode) void QRCode.toDataURL(data.qrPairingCode, { width: 260, margin: 2 }).then(value => { if (!disposed) setQr(value); }).catch(() => { /* Manual pairing code remains available. */ }); return () => { disposed = true; }; }, [data?.qrPairingCode]);
-  return <><PageHeader eyebrow="Matter fabric" title="Подключение Matter" description="Добавьте bridge по Ethernet/mDNS в Apple Home, Google Home или Home Assistant." />
-    <div className="commissioning-grid"><section className="panel pairing-card"><div className={`big-status ${data?.commissioned ? "connected" : ""}`}>{data?.commissioned ? <Check size={25} /> : <CircleDot size={25} />}</div><h2>{data?.commissioned ? "Bridge подключён" : data ? "Готов к подключению" : "Ожидание Matter"}</h2><p>{data?.commissioned ? `Активных fabrics: ${data.fabrics}` : "Отсканируйте код в приложении Matter-контроллера."}</p>{qr && !data?.commissioned && <img src={qr} alt="Matter QR code" />}<div className="manual-code"><span>{data?.manualPairingCode ?? "Код появится после запуска Matter"}</span>{data?.manualPairingCode && <CopyButton value={data.manualPairingCode} label="Копировать код подключения" />}</div></section>
-      <section className="panel instructions"><h3>Как подключить</h3><ol><li>Убедитесь, что телефон и WB 8 находятся в одной локальной сети.</li><li>Откройте добавление Matter-устройства в контроллере.</li><li>Отсканируйте QR или введите код подключения.</li><li>Дождитесь появления созданных endpoints.</li></ol><button className="button ghost" disabled={busy || !data} onClick={onOpen}>Открыть окно подключения</button><hr /><h3>Сброс fabrics</h3><p>Конфигурация устройств и endpoint registry сохранятся.</p><button className="button danger-button" disabled={busy || !data} onClick={onReset}>Сбросить Matter</button></section></div>
+  return <><PageHeader title="Подключение Matter" />
+    <div className="commissioning-grid"><section className="panel pairing-card"><div className={`big-status ${data?.commissioned ? "connected" : ""}`}>{data?.commissioned ? <Check size={25} /> : <CircleDot size={25} />}</div><h2>{data?.commissioned ? "Bridge подключён" : data ? "Готов к подключению" : "Ожидание Matter"}</h2>{data?.commissioned && <p>Fabrics: {data.fabrics}</p>}{qr && !data?.commissioned && <img src={qr} alt="Matter QR code" />}<div className="manual-code"><span>{data?.manualPairingCode ?? "Код появится после запуска Matter"}</span>{data?.manualPairingCode && <CopyButton value={data.manualPairingCode} label="Копировать код подключения" />}</div></section>
+      <section className="panel instructions"><h3>Как подключить</h3><ol><li>Подключите телефон к сети WB.</li><li>Добавьте Matter-устройство в приложении умного дома.</li><li>Отсканируйте QR или введите код.</li></ol><button className="button ghost" disabled={busy || !data} onClick={onOpen}>Открыть окно подключения</button><hr /><h3>Сброс fabrics</h3><button className="button danger-button" disabled={busy || !data} onClick={onReset}>Сбросить Matter</button></section></div>
   </>;
 }
 

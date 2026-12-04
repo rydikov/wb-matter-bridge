@@ -147,7 +147,7 @@ try {
   check("10000 topics virtualized; continuous SSE updates visible without full refresh", { renderedRows: rendered, mqttRequests: topicRequests - topicBefore, durationMs: Math.round(performance.now() - start) });
   await screenshot("mqtt-10000-dark");
   await page.evaluate(() => window.__streams.forEach(stream => stream.onerror?.()));
-  await page.getByText(/Поток событий недоступен/).waitFor();
+  await page.getByText(/Нет связи с сервером/).waitFor();
   await screenshot("connection-lost-dark");
   await page.evaluate(() => window.__streams.forEach(stream => stream.onopen?.()));
   await wait(400);

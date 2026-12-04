@@ -41,7 +41,7 @@ export function ControllerPage() {
   const disabled = busy || Boolean(snapshot?.busy) || !snapshot?.started;
 
   return <>
-    <PageHeader eyebrow="Matter → Wiren Board" title="Сторонние Matter" description="Подключите Matter-устройства и управляйте ими через каналы Wiren Board." />
+    <PageHeader title="Сторонние Matter" />
     <div className="stats device-stats"><Stat label="Подключённые устройства" value={snapshot?.devices.length ?? "—"} /><Stat label="На связи" value={snapshot?.devices.filter(device => device.connected).length ?? "—"} good /><Stat label="Контроллер" value={snapshot ? snapshot.started ? "Запущен" : "Недоступен" : "Загрузка…"} /></div>
     {(error || snapshot?.error) && <div className="alert" role="alert">{error || snapshot?.error}</div>}
     {notice && <p className="notice" role="status">{notice}</p>}
@@ -53,22 +53,21 @@ export function ControllerPage() {
           setName("");
           return result;
         } finally { setCode(""); }
-      }, "Устройство подключено. MQTT-каналы будут опубликованы при соединении с брокером.");
+      }, "Устройство подключено.");
     }}>
       <div className="controller-heading"><Plus size={18} /><h2>Добавить устройство</h2></div>
       <details className="controller-help"><summary>Как подготовить устройство к подключению</summary>
-      <p>Устройство должно быть в локальной IP-сети. Для Wi-Fi сначала настройте сеть в приложении производителя; для Thread нужен пограничный маршрутизатор. BLE здесь не используется.</p>
-      <p>Откройте режим подключения на устройстве. Если оно уже добавлено в умный дом, получите новый код через функцию «Поделиться устройством» существующего контроллера.</p>
+      <p>Для Wi-Fi настройте сеть в приложении производителя. Для Thread нужен пограничный маршрутизатор.</p>
+      <p>Включите режим подключения. Для уже подключённого устройства получите код через «Поделиться устройством» в текущем контроллере.</p>
       </details>
       <div className="field-grid">
         <label>Название<input required maxLength={80} value={name} onChange={event => setName(event.target.value)} placeholder="Лампа в спальне" disabled={disabled} /></label>
         <label>Код Matter<input required type="password" autoComplete="off" maxLength={256} value={code} onChange={event => setCode(event.target.value)} placeholder="Ручной код или MT:…" disabled={disabled} /></label>
         <button className="button primary" disabled={disabled || !name.trim() || !code.trim()}>{busy || snapshot?.busy ? "Выполняется операция…" : "Подключить"}</button>
       </div>
-      <small>Подключение может занять несколько минут. Добавление и удаление выполняются сразу, независимо от черновика устройств моста.</small>
     </form>
     {!snapshot && !error && <Loading label="Загрузка сторонних устройств…" />}
-    {snapshot && !snapshot.devices.length && <EmptyState icon={Cable} title="Нет подключённых устройств"><p>Введите название и код Matter, чтобы добавить первое устройство.</p></EmptyState>}
+    {snapshot && !snapshot.devices.length && <EmptyState icon={Cable} title="Нет подключённых устройств" />}
     {snapshot?.devices.map(device => <section className="panel controller-device" key={device.id}>
       <header><div><h2>{device.name}</h2><code>/devices/{device.mqttId}</code></div><span className={`pill ${device.connected ? "ok" : "warn"}`}>{device.connected ? "На связи" : "Нет связи"}</span>
         <button className="button ghost" disabled={disabled} onClick={async () => {
@@ -77,13 +76,13 @@ export function ControllerPage() {
         }}>Переименовать</button>
         <button className="button danger-button" disabled={disabled} onClick={async () => {
           if (await dialog({ title: `Удалить «${device.name}»?`, body: "Будет удалено подключение к этому контроллеру и виртуальное устройство WB. Подключения к другим умным домам сохранятся. Устройство должно быть на связи.", danger: true, confirm: "Удалить подключение" })) {
-            void run(() => api.removeControllerDevice(device.id), "Подключение удалено. MQTT-топики очищаются при доступности брокера.");
+            void run(() => api.removeControllerDevice(device.id), "Подключение удалено.");
           }
         }}>Удалить</button>
       </header>
-      {!device.controls.length && <p className="controller-pair">Устройство подключено, но поддерживаемые каналы пока не найдены. Поддерживаются свет, розетки, датчики, отопление и шторы; набор каналов зависит от возможностей устройства.</p>}
+      {!device.controls.length && <p className="controller-pair">Поддерживаемые каналы не найдены.</p>}
       {device.controls.map(control => <ControlRow key={control.id} control={control} disabled={disabled || !device.connected || !control.reachable}
-        onCommand={value => void run(() => api.controlDevice(device.id, control.id, value), "Команда выполнена; отображаются данные, полученные от устройства.")} />)}
+        onCommand={value => void run(() => api.controlDevice(device.id, control.id, value), "Команда отправлена.")} />)}
     </section>)}
   </>;
 }

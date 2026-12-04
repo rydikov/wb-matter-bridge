@@ -1,14 +1,14 @@
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Check, Copy, LoaderCircle, X, type LucideIcon } from "lucide-react";
 
-export function PageHeader({ eyebrow, title, description, children }: { eyebrow: string; title: string; description?: string; children?: ReactNode }) {
-  return <header className="page-header"><div><small>{eyebrow}</small><h1>{title}</h1>{description && <p>{description}</p>}</div>{children}</header>;
+export function PageHeader({ title, children }: { title: string; children?: ReactNode }) {
+  return <header className="page-header"><h1>{title}</h1>{children}</header>;
 }
 export function StatusDot({ ok, label }: { ok?: boolean; label: string }) {
   return <span className="status-dot"><i className={ok ? "ok" : "warn"} />{label}</span>;
 }
-export function Stat({ label, value, good, detail }: { label: string; value: ReactNode; good?: boolean; detail?: string }) {
-  return <div className="stat"><small>{label}</small><strong className={good ? "good" : ""}>{value}</strong>{detail && <small>{detail}</small>}</div>;
+export function Stat({ label, value, good }: { label: string; value: ReactNode; good?: boolean }) {
+  return <div className="stat"><small>{label}</small><strong className={good ? "good" : ""}>{value}</strong></div>;
 }
 export function EmptyState({ icon: Icon, title, children }: { icon: LucideIcon; title: string; children?: ReactNode }) {
   return <div className="empty"><div className="empty-icon"><Icon size={24} /></div><h2>{title}</h2>{children}</div>;
