@@ -41,4 +41,27 @@ describe("WB MQTT catalog", () => {
     receive(service, "/devices/wb-mr6c_1/controls/K1/on", "1");
     expect(service.listTopics()).toEqual([]);
   });
+
+  it("forwards live commands but ignores retained command replay", () => {
+    const service = new MqttService({ url: "mqtt://localhost" }, new BridgeEventBus());
+    const commands: unknown[] = [];
+    service.on("command", command => commands.push(command));
+    const topic = "/devices/matter_test/controls/ep1_on_off/on";
+    receive(service, topic, "1", true);
+    expect(commands).toEqual([]);
+    receive(service, topic, "0");
+    expect(commands).toEqual([{ topic, value: "0" }]);
+    expect(service.listTopics()).toEqual([]);
+  });
+
+  it("removes a virtual control when its retained metadata is deleted", () => {
+    const service = new MqttService({ url: "mqtt://localhost" }, new BridgeEventBus());
+    const topic = "/devices/matter_test/controls/ep1_on_off";
+    receive(service, topic, "1", true);
+    receive(service, `${topic}/meta`, '{"type":"switch"}', true);
+    receive(service, topic, "");
+    receive(service, `${topic}/meta/error`, "");
+    receive(service, `${topic}/meta`, "");
+    expect(service.listTopics()).toEqual([]);
+  });
 });

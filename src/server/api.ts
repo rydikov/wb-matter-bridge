@@ -11,6 +11,7 @@ import { BridgeEventBus, type BridgeEvent } from "./eventBus.js";
 import { MatterService } from "./matterService.js";
 import { MqttService } from "./mqttService.js";
 import { isOriginAllowed } from "./requestSecurity.js";
+import type { ControllerService } from "./controllerService.js";
 
 interface DeviceMutationBody {
   device: Omit<MatterDeviceConfig, "id" | "endpointId">;
@@ -22,9 +23,10 @@ export async function createApi(options: {
   drafts: DraftManager;
   mqtt: MqttService;
   matter: MatterService;
+  controller: ControllerService;
   events: BridgeEventBus;
 }): Promise<FastifyInstance> {
-  const { store, drafts, mqtt, matter, events } = options;
+  const { store, drafts, mqtt, matter, controller, events } = options;
   const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? "info" }, trustProxy: false });
 
   app.addHook("onRequest", async (request, reply) => {
@@ -57,6 +59,7 @@ export async function createApi(options: {
       startedAt: process.env.WB_STARTED_AT,
       mqtt: mqtt.status,
       matter: matter.status(),
+      controller: controller.snapshot(),
       configRevision: config.revision,
       deviceCount: config.devices.length,
     };
@@ -104,6 +107,20 @@ export async function createApi(options: {
     return { configRevision: prepared.config.revision, draft: drafts.snapshot(), diff: prepared.diff };
   });
   app.get("/api/v1/mqtt/topics", async () => mqtt.listTopics());
+  const nameSchema = { type: "string", minLength: 1, maxLength: 80 };
+  app.get("/api/v1/controller/devices", async () => controller.snapshot());
+  app.post<{ Body: { name: string; pairingCode: string } }>("/api/v1/controller/devices", {
+    schema: { body: { type: "object", additionalProperties: false, required: ["name", "pairingCode"], properties: {
+      name: nameSchema, pairingCode: { type: "string", minLength: 5, maxLength: 256 },
+    } } },
+  }, async (request, reply) => reply.code(201).send(await controller.commission(request.body.name, request.body.pairingCode)));
+  app.put<{ Params: { id: string }; Body: { name: string } }>("/api/v1/controller/devices/:id", {
+    schema: { body: { type: "object", additionalProperties: false, required: ["name"], properties: { name: nameSchema } } },
+  }, async request => controller.rename(request.params.id, request.body.name));
+  app.delete<{ Params: { id: string } }>("/api/v1/controller/devices/:id", async request => controller.remove(request.params.id));
+  app.post<{ Params: { id: string; control: string }; Body: { value: string } }>("/api/v1/controller/devices/:id/controls/:control", {
+    schema: { body: { type: "object", additionalProperties: false, required: ["value"], properties: { value: { type: "string", maxLength: 64 } } } },
+  }, async request => controller.command(request.params.id, request.params.control, request.body.value));
   app.get("/api/v1/matter/commissioning", async () => matter.commissioningInfo());
   app.post("/api/v1/matter/commissioning/open", async () => matter.openCommissioningWindow());
   app.post<{ Body: { confirmation: string } }>("/api/v1/matter/reset", async request => {

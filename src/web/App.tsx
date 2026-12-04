@@ -1,43 +1,34 @@
 import { useEffect, useMemo, useState } from "react";
+import { Activity, Boxes, Cable, Check, ChevronRight, CircleDot, Cpu, House, Lightbulb, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Pencil, Plus, Radio, Search, Sun, Thermometer, Trash2, Unplug, Blinds, Waves, type LucideIcon } from "lucide-react";
+import { MqttPage } from "./MqttPage";
+import { EmptyState, Loading, Modal, PageHeader, Stat, StatusDot, readPreference, savePreference, useDialog, CopyButton } from "./ui";
+import { isReadonly } from "./mqttModel";
+import { useBridgeData } from "./useBridgeData";
 import QRCode from "qrcode";
 import { deviceTemplates, templateFor, type AttributeDefinition } from "../shared/deviceTemplates";
 import type { AttributeBinding, DeviceDraftResponse, MatterDeviceConfig, MatterDeviceType, MqttTopicInfo } from "../shared/types";
 import { api } from "./api";
+import { ControllerPage } from "./ControllerPage";
 
-type Tab = "devices" | "mqtt" | "commissioning";
+type Tab = "devices" | "mqtt" | "commissioning" | "controller";
 type EditableDevice = Omit<MatterDeviceConfig, "id" | "endpointId"> & { id?: string; endpointId?: number | null };
 
 export function App() {
   const [tab, setTab] = useState<Tab>("devices");
-  const [draft, setDraft] = useState<DeviceDraftResponse>();
-  const [topics, setTopics] = useState<MqttTopicInfo[]>([]);
-  const [status, setStatus] = useState<any>();
-  const [config, setConfig] = useState<any>();
-  const [commissioning, setCommissioning] = useState<any>();
+  const { draft, setDraft, topics, status, config, commissioning, setCommissioning, loadError, live, refresh } = useBridgeData();
   const [editor, setEditor] = useState<EditableDevice>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-
-  const refresh = async () => {
-    try {
-      const [nextDraft, nextTopics, nextStatus, nextConfig, nextCommissioning] = await Promise.all([
-        api.getDevices(), api.getTopics(), api.getStatus(), api.getConfig(), api.getCommissioning(),
-      ]);
-      setDraft(nextDraft); setTopics(nextTopics); setStatus(nextStatus); setConfig(nextConfig); setCommissioning(nextCommissioning);
-      setError("");
-    } catch (e) { setError(messageOf(e)); }
-  };
-
+  const [collapsed, setCollapsed] = useState(() => readPreference("wb-sidebar", "expanded") === "collapsed");
+  const [theme, setTheme] = useState(() => readPreference("wb-theme", "system"));
+  const dialog = useDialog();
   useEffect(() => {
-    void refresh();
-    const source = new EventSource("/api/v1/events");
-    let timer: number | undefined;
-    source.onmessage = () => { window.clearTimeout(timer); timer = window.setTimeout(() => void refresh(), 250); };
-    ["mqtt.connected", "mqtt.disconnected", "mqtt.topic", "config.applied", "matter.factory-reset"].forEach(name => {
-      source.addEventListener(name, () => { window.clearTimeout(timer); timer = window.setTimeout(() => void refresh(), 250); });
-    });
-    return () => { window.clearTimeout(timer); source.close(); };
-  }, []);
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    const applyTheme = () => { const resolved = theme === "system" ? media.matches ? "dark" : "light" : theme; document.documentElement.dataset.theme = resolved; document.querySelector('meta[name="theme-color"]')?.setAttribute("content", resolved === "dark" ? "#101113" : "#f7f8fa"); };
+    applyTheme(); savePreference("wb-theme", theme); media.addEventListener("change", applyTheme);
+    return () => media.removeEventListener("change", applyTheme);
+  }, [theme]);
+  const sections = { devices: "Устройства", controller: "Сторонние Matter", mqtt: "MQTT-топики", commissioning: "Подключение Matter" };
 
   const run = async (action: () => Promise<void>) => {
     setBusy(true); setError("");
@@ -69,82 +60,96 @@ export function App() {
       ...diff.removed.map(item => `− ${item.name}: endpoint ${item.endpointId}`),
     ];
     const summary = lines.length ? lines.join("\n") : "Изменений endpoints нет";
-    if (!window.confirm(`Применить изменения?\n\n${summary}`)) return;
+    if (!await dialog({ title: "Применить изменения?", body: summary, confirm: "Применить" })) return;
     const result = await api.apply(draft.draftRevision, draft.configRevision);
     setDraft(result.draft);
     await refresh();
   });
 
-  return <div className="app-shell">
+  return <div className={`app-shell ${collapsed ? "sidebar-collapsed" : ""}`}>
+    <a className="skip-link" href="#main-content">Перейти к содержимому</a>
     <aside className="sidebar">
-      <div className="brand"><span className="brand-mark">WB</span><div><strong>Matter Bridge</strong><small>Wiren Board 8</small></div></div>
-      <nav>
-        <Nav active={tab === "devices"} onClick={() => setTab("devices")} icon="◫">Устройства</Nav>
-        <Nav active={tab === "mqtt"} onClick={() => setTab("mqtt")} icon="⌁">MQTT-топики</Nav>
-        <Nav active={tab === "commissioning"} onClick={() => setTab("commissioning")} icon="◇">Подключение Matter</Nav>
+      <div className="brand"><span className="brand-mark"><WayBridge /></span><div className="sidebar-label"><strong>Matter Bridge</strong><small>WIREN BOARD</small></div></div>
+      <div className="workspace-label sidebar-label">Локальный мост <span>WB 8</span></div>
+      <nav aria-label="Основная навигация">
+        <Nav active={tab === "devices"} onClick={() => setTab("devices")} icon={Boxes}>Устройства</Nav>
+        <Nav active={tab === "controller"} onClick={() => setTab("controller")} icon={Cable}>Сторонние Matter</Nav>
+        <Nav active={tab === "mqtt"} onClick={() => setTab("mqtt")} icon={Activity}>MQTT-топики</Nav>
+        <Nav active={tab === "commissioning"} onClick={() => setTab("commissioning")} icon={CircleDot}>Подключение Matter</Nav>
       </nav>
-      <div className="connection-summary">
-        <StatusDot ok={status?.mqtt.connected} label={status?.mqtt.connected ? "MQTT подключён" : "MQTT недоступен"} />
-        <StatusDot ok={status?.matter.started} label={status?.matter.commissioned ? "Matter подключён" : "Matter ожидает"} />
-      </div>
+      <div className="sidebar-bottom"><div className="connection-summary" aria-label="Состояние сервисов">
+        <div title={status?.mqtt.connected ? "MQTT подключён" : "MQTT недоступен"}><Radio size={15} /><span className="sidebar-label">MQTT</span><StatusDot ok={status?.mqtt.connected} label={status?.mqtt.connected ? "На связи" : "Нет связи"} /></div>
+        <div title={status?.matter.started ? "Matter запущен" : "Matter недоступен"}><Cpu size={15} /><span className="sidebar-label">Matter</span><StatusDot ok={status?.matter.started} label={status?.matter.started ? "Запущен" : "Ожидание"} /></div>
+      </div><div className="sidebar-footer"><span className="sidebar-label">Локальная инфраструктура</span><button className="icon-button collapse-button" title={collapsed ? "Развернуть меню" : "Свернуть меню"} aria-label={collapsed ? "Развернуть меню" : "Свернуть меню"} aria-expanded={!collapsed} onClick={() => { setCollapsed(!collapsed); savePreference("wb-sidebar", collapsed ? "expanded" : "collapsed"); }}>{collapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}</button></div></div>
     </aside>
-    <main className="content">
-      {error && <div className="alert"><pre>{error}</pre><button onClick={() => setError("")}>×</button></div>}
+    <div className="workspace"><header className="toolbar"><div className="breadcrumbs"><House size={14} /><span>Matter Bridge</span><ChevronRight size={12} /><strong>{sections[tab]}</strong></div><div className="toolbar-right"><span className="toolbar-live"><StatusDot ok={live} label={live ? "Синхронизировано" : "Соединение…"} /></span><div className="theme-control">{theme === "dark" ? <Moon size={14} /> : theme === "light" ? <Sun size={14} /> : <Monitor size={14} />}<select aria-label="Тема интерфейса" value={theme} onChange={event => setTheme(event.target.value)}><option value="system">Системная</option><option value="dark">Тёмная</option><option value="light">Светлая</option></select></div></div></header>
+    <main className="content" id="main-content">
+      {error && !editor && <div className="alert" role="alert"><pre>{error}</pre><button className="icon-button" aria-label="Закрыть ошибку" onClick={() => setError("")}>×</button></div>}
+      {loadError && <div className="alert" role="alert"><span>Не удалось обновить данные: {loadError}</span><button className="button ghost" onClick={() => void refresh()}>Повторить</button></div>}
+      {!live && draft && <div className="connection-banner" role="status"><Unplug size={16} />Поток событий недоступен. Показаны последние полученные данные. Переподключение автоматически.</div>}
+      {!draft && !loadError && <Loading label="Подключение к Matter Bridge…" />}
       {tab === "devices" && <DevicesPage
-        draft={draft} topics={topics} matterStarted={Boolean(status?.matter.started)} busy={busy}
+        draft={draft} topics={topics} matterStarted={Boolean(status?.matter.started)} mqttConnected={Boolean(status?.mqtt.connected)} busy={busy}
         onCreate={() => setEditor(newDevice("on_off_light"))}
         onEdit={device => setEditor(structuredClone(device))}
         onDelete={device => run(async () => {
-          if (!draft || !window.confirm(`Удалить «${device.name}» из черновика? После применения endpoint будет удалён из Matter.`)) return;
+          if (!draft || !await dialog({ title: `Удалить «${device.name}»?`, body: "Устройство будет удалено из черновика. После применения изменений endpoint будет удалён из Matter.", confirm: "Удалить из черновика", danger: true })) return;
           setDraft(await api.deleteDevice(device.id, draft.draftRevision));
         })}
         onApply={apply}
         onDiscard={() => run(async () => { if (draft) setDraft(await api.discard(draft.draftRevision)); })}
       />}
-      {tab === "mqtt" && <MqttPage topics={topics} status={status} config={config} />}
-      {tab === "commissioning" && <CommissioningPage data={commissioning} onOpen={() => run(async () => {
+      {tab === "mqtt" && <MqttPage topics={topics} status={status} config={config} live={live} />}
+      {tab === "controller" && <ControllerPage />}
+      {tab === "commissioning" && <CommissioningPage data={commissioning} busy={busy} onOpen={() => run(async () => {
         setCommissioning(await api.openCommissioning());
       })} onReset={() => run(async () => {
-        if (!window.confirm("Сбросить Matter fabrics? Список настроенных устройств сохранится.")) return;
+        if (!await dialog({ title: "Сбросить Matter fabrics?", body: "Мост будет отключён от умных домов. Список устройств, endpoint registry и сторонние Matter-устройства сохранятся.", confirm: "Сбросить Matter", danger: true })) return;
         setCommissioning(await api.resetMatter());
       })} />}
-    </main>
-    {editor && draft && <DeviceEditor device={editor} topics={topics} busy={busy} onCancel={() => setEditor(undefined)} onSave={saveDevice} />}
+    </main></div>
+    {editor && draft && <DeviceEditor device={editor} topics={topics} busy={busy} error={error} onCancel={() => setEditor(undefined)} onSave={saveDevice} />}
   </div>;
 }
 
 function DevicesPage(props: {
-  draft?: DeviceDraftResponse; topics: MqttTopicInfo[]; matterStarted: boolean; busy: boolean;
+  draft?: DeviceDraftResponse; topics: MqttTopicInfo[]; matterStarted: boolean; mqttConnected: boolean; busy: boolean;
   onCreate(): void; onEdit(device: MatterDeviceConfig): void; onDelete(device: MatterDeviceConfig): void; onApply(): void; onDiscard(): void;
 }) {
   const devices = props.draft?.devices ?? [];
+  const [search, setSearch] = useState("");
+  const visible = devices.filter(device => `${device.name} ${device.room ?? ""} ${deviceTemplates[device.type].label}`.toLowerCase().includes(search.toLowerCase()));
+  const byTopic = useMemo(() => new Map(props.topics.map(topic => [topic.topic, topic])), [props.topics]);
+  const healthy = devices.filter(device => deviceHealth(device, byTopic).ok && props.mqttConnected).length;
   return <>
     <PageHeader eyebrow="Matter-модель" title="Устройства" description="Только созданные здесь устройства публикуются в Matter.">
-      <button className="button primary" onClick={props.onCreate}>＋ Создать устройство</button>
+      <button className="button primary" disabled={!props.draft || props.busy} onClick={props.onCreate}><Plus size={16} />Создать устройство</button>
     </PageHeader>
+    <div className="stats device-stats"><Stat label="Устройства моста" value={devices.length} detail="Созданы вручную" /><Stat label="Получают MQTT-данные" value={healthy} good={healthy > 0} /><Stat label="Ревизия конфигурации" value={<span className="mono">{props.draft ? `r${props.draft.configRevision}` : "—"}</span>} detail={props.draft?.dirty ? "Есть изменения в черновике" : "Конфигурация применена"} /></div>
     {props.draft?.dirty && <div className="draft-bar">
-      <span><strong>Есть неприменённые изменения</strong><small>Проверьте diff перед публикацией endpoints.</small></span>
+      <span><strong>Есть неприменённые изменения</strong><small>Проверьте изменения endpoints перед применением.</small></span>
       <div><button className="button ghost" disabled={props.busy} onClick={props.onDiscard}>Отменить</button><button className="button accent" disabled={props.busy} onClick={props.onApply}>Проверить и применить</button></div>
     </div>}
-    {!devices.length ? <div className="empty"><div className="empty-icon">＋</div><h2>Пока нет Matter-устройств</h2><p>Создайте устройство и свяжите его атрибуты с MQTT-топиками.</p><button className="button primary" onClick={props.onCreate}>Создать первое устройство</button></div>
-      : <div className="device-table">
-        <div className="table-head"><span>Устройство</span><span>Тип</span><span>Endpoint</span><span>Атрибуты</span><span>Состояние</span><span /></div>
-        {devices.map(device => {
-          const health = deviceHealth(device, props.topics);
-          return <div className="table-row" key={device.id}>
-            <span className="device-name"><span className="device-icon">{iconFor(device.type)}</span><span><strong>{device.name}</strong><small>{device.room || "Помещение не указано"}</small></span></span>
-            <span>{deviceTemplates[device.type].label}</span>
-            <span className="mono">{device.endpointId ?? "после применения"}</span>
-            <span>{Object.keys(device.attributes).length}</span>
-            <span><span className={`pill ${health.ok ? "ok" : "warn"}`}>{health.label}</span>{device.endpointId !== null && <span className={`pill ${props.matterStarted ? "ok" : "warn"}`}>Matter</span>}</span>
-            <span className="row-actions"><button title="Редактировать" onClick={() => props.onEdit(device)}>✎</button><button className="danger" title="Удалить" onClick={() => props.onDelete(device)}>⌫</button></span>
-          </div>;
+    {!props.draft ? <div className="empty"><p>Данные устройств ещё не загружены.</p></div> : !devices.length ? <EmptyState icon={Boxes} title="Пока нет Matter-устройств"><p>Создайте устройство и свяжите его атрибуты с MQTT-топиками.</p><button className="button primary" onClick={props.onCreate}><Plus size={16} />Создать первое устройство</button></EmptyState>
+      : <section className="panel"><div className="panel-toolbar"><div className="search-field"><Search size={16} /><input aria-label="Поиск устройств" placeholder="Найти устройство или помещение…" value={search} onChange={event => setSearch(event.target.value)} /></div><span className="muted-text">{visible.length} устройств</span></div><div className="table-overflow"><table className="device-table"><thead><tr><th>Устройство</th><th>Тип</th><th>Endpoint</th><th>Атрибуты</th><th>Состояние</th><th><span className="sr-only">Действия</span></th></tr></thead><tbody>
+        {visible.map(device => {
+          const health = deviceHealth(device, byTopic);
+          const Icon = iconFor(device.type);
+          return <tr key={device.id}>
+            <td><span className="device-name"><span className="device-icon"><Icon size={18} /></span><span><strong>{device.name}</strong><small>{device.room || "Помещение не указано"}</small></span></span></td>
+            <td>{deviceTemplates[device.type].label}</td>
+            <td className="mono">{device.endpointId === null ? <span className="muted-text">Не назначен</span> : <span className="endpoint-id">{device.endpointId}</span>}</td>
+            <td className="mono">{Object.keys(device.attributes).length}</td>
+            <td><div className="device-status"><span className={`pill ${health.ok && props.mqttConnected ? "ok" : "warn"}`}>{props.mqttConnected ? health.label : "MQTT недоступен"}</span>{device.endpointId !== null && <span className={`pill ${props.matterStarted ? "ok" : "warn"}`}>{props.matterStarted ? "Matter" : "Matter недоступен"}</span>}</div></td>
+            <td><span className="row-actions"><button className="icon-button" disabled={props.busy} title={`Редактировать ${device.name}`} aria-label={`Редактировать ${device.name}`} onClick={() => props.onEdit(device)}><Pencil size={15} /></button><button className="icon-button danger" disabled={props.busy} title={`Удалить ${device.name}`} aria-label={`Удалить ${device.name}`} onClick={() => props.onDelete(device)}><Trash2 size={15} /></button></span></td>
+          </tr>;
         })}
-      </div>}
+        </tbody></table></div>{!visible.length && <EmptyState icon={Search} title="Устройства не найдены"><p>Попробуйте другое название или помещение.</p></EmptyState>}<footer className="table-footer"><span>Только явно созданные устройства</span><span>MQTT → Matter</span></footer></section>}
+
   </>;
 }
 
-function DeviceEditor({ device: initial, topics, busy, onCancel, onSave }: { device: EditableDevice; topics: MqttTopicInfo[]; busy: boolean; onCancel(): void; onSave(device: EditableDevice): void }) {
+function DeviceEditor({ device: initial, topics, busy, error, onCancel, onSave }: { device: EditableDevice; topics: MqttTopicInfo[]; busy: boolean; error: string; onCancel(): void; onSave(device: EditableDevice): void }) {
   const [device, setDevice] = useState(initial);
   const template = templateFor(device.type);
   const topicNames = topics.map(topic => topic.topic);
@@ -163,10 +168,9 @@ function DeviceEditor({ device: initial, topics, busy, onCancel, onSave }: { dev
     setDevice({ ...device, attributes: { ...device.attributes, [key]: { ...device.attributes[key], ...patch } } });
   };
 
-  return <div className="modal-backdrop" onMouseDown={event => event.target === event.currentTarget && onCancel()}>
-    <section className="modal editor-modal">
-      <header><div><small>{device.id ? "Редактирование" : "Новое устройство"}</small><h2>{device.name || "Matter-устройство"}</h2></div><button className="close" onClick={onCancel}>×</button></header>
+  return <Modal title={device.name || "Matter-устройство"} eyebrow={device.id ? "Редактирование" : "Новое устройство"} className="editor-modal" busy={busy} onClose={onCancel} footer={<><button className="button ghost" disabled={busy} onClick={onCancel}>Отмена</button><button className="button primary" disabled={busy || !device.name.trim()} onClick={() => onSave(device)}>Сохранить в черновик</button></>}>
       <div className="editor-body">
+        {error && <div className="alert" role="alert"><pre>{error}</pre></div>}
         <section className="form-section"><div className="section-number">1</div><div className="section-content"><h3>Тип и название</h3>
           <div className="field-grid"><label>Тип Matter<select value={device.type} onChange={e => changeType(e.target.value as MatterDeviceType)}>{Object.values(deviceTemplates).map(item => <option key={item.type} value={item.type}>{item.label}</option>)}</select></label>
             <label>Название<input maxLength={32} value={device.name} onChange={e => setDevice({ ...device, name: e.target.value })} placeholder="Свет в гостиной" /></label>
@@ -178,7 +182,7 @@ function DeviceEditor({ device: initial, topics, busy, onCancel, onSave }: { dev
             const binding = device.attributes[definition.key];
             return <div className={`binding ${binding ? "enabled" : ""}`} key={definition.key}>
               <div className="binding-title"><span><strong>{definition.label}</strong><small>{definition.required ? "Обязательный" : "Опциональный"} · {definition.writable ? "чтение и управление" : "только чтение"}</small></span>
-                {!definition.required && <label className="switch"><input type="checkbox" checked={Boolean(binding)} onChange={e => toggleAttribute(definition, e.target.checked)} /><span /></label>}</div>
+                {!definition.required && <label className="switch"><input type="checkbox" aria-label={definition.label} checked={Boolean(binding)} onChange={e => toggleAttribute(definition, e.target.checked)} /><span /></label>}</div>
               {binding && <BindingFields definition={definition} binding={binding} topics={topics} onChange={patch => updateBinding(definition.key, patch)} />}
             </div>;
           })}</div>
@@ -190,9 +194,7 @@ function DeviceEditor({ device: initial, topics, busy, onCancel, onSave }: { dev
           </div>
         </div></section>
       </div>
-      <footer><button className="button ghost" onClick={onCancel}>Отмена</button><button className="button primary" disabled={busy || !device.name.trim()} onClick={() => onSave(device)}>Сохранить в черновик</button></footer>
-    </section>
-  </div>;
+  </Modal>;
 }
 
 function BindingFields({ definition, binding, topics, onChange }: { definition: AttributeDefinition; binding: AttributeBinding; topics: MqttTopicInfo[]; onChange(patch: Partial<AttributeBinding>): void }) {
@@ -213,34 +215,21 @@ function BindingFields({ definition, binding, topics, onChange }: { definition: 
   </div>;
 }
 
-function MqttPage({ topics, status, config }: { topics: MqttTopicInfo[]; status: any; config: any }) {
-  const [filter, setFilter] = useState("");
-  const visible = useMemo(() => topics.filter(topic => topic.topic.toLowerCase().includes(filter.toLowerCase())), [topics, filter]);
-  return <><PageHeader eyebrow="Источник данных" title="MQTT-топики" description="Каталог предназначен для выбора ссылок и не создаёт Matter-устройства автоматически." />
-    <div className="stats"><Stat label="Broker" value={status?.mqtt.url ?? config?.mqtt.url ?? "—"} /><Stat label="Состояние" value={status?.mqtt.connected ? "Подключён" : "Недоступен"} good={status?.mqtt.connected} /><Stat label="Controls" value={String(topics.length)} /></div>
-    <div className="panel"><div className="panel-toolbar"><input className="search" placeholder="Фильтр по MQTT-топику" value={filter} onChange={e => setFilter(e.target.value)} /></div>
-      <div className="topic-list">{visible.map(topic => <div className="topic-row" key={topic.topic}><div><strong className="mono">{topic.topic}</strong><small>{String(topic.metadata.title ?? topic.metadata.type ?? "WB control")}</small></div><code>{topic.value ?? "—"}</code><span>{topic.error ? <span className="pill warn">{topic.error}</span> : <span className="pill ok">OK</span>}</span><time>{topic.updatedAt ? new Date(topic.updatedAt).toLocaleTimeString("ru") : "—"}</time></div>)}</div>
-    </div></>;
-}
-
-function CommissioningPage({ data, onOpen, onReset }: { data: any; onOpen(): void; onReset(): void }) {
+function CommissioningPage({ data, busy, onOpen, onReset }: { data: any; busy: boolean; onOpen(): void; onReset(): void }) {
   const [qr, setQr] = useState("");
-  useEffect(() => { if (data?.qrPairingCode) void QRCode.toDataURL(data.qrPairingCode, { width: 260, margin: 1 }).then(setQr); }, [data?.qrPairingCode]);
+  useEffect(() => { let disposed = false; setQr(""); if (data?.qrPairingCode) void QRCode.toDataURL(data.qrPairingCode, { width: 260, margin: 2 }).then(value => { if (!disposed) setQr(value); }).catch(() => { /* Manual pairing code remains available. */ }); return () => { disposed = true; }; }, [data?.qrPairingCode]);
   return <><PageHeader eyebrow="Matter fabric" title="Подключение Matter" description="Добавьте bridge по Ethernet/mDNS в Apple Home, Google Home или Home Assistant." />
-    <div className="commissioning-grid"><section className="panel pairing-card"><div className={`big-status ${data?.commissioned ? "connected" : ""}`}>{data?.commissioned ? "✓" : "◇"}</div><h2>{data?.commissioned ? "Bridge подключён" : "Готов к подключению"}</h2><p>{data?.commissioned ? `Активных fabrics: ${data.fabrics}` : "Отсканируйте код в приложении Matter-контроллера."}</p>{qr && !data?.commissioned && <img src={qr} alt="Matter QR code" />}<strong className="manual-code">{data?.manualPairingCode ?? "Код появится после запуска Matter"}</strong></section>
-      <section className="panel instructions"><h3>Как подключить</h3><ol><li>Убедитесь, что телефон и WB 8 находятся в одной локальной сети.</li><li>Откройте добавление Matter-устройства в контроллере.</li><li>Отсканируйте QR либо введите manual code.</li><li>Дождитесь появления созданных endpoints.</li></ol><button className="button ghost" onClick={onOpen}>Открыть pairing window</button><hr /><h3>Сброс fabrics</h3><p>Конфигурация устройств и endpoint registry сохранятся.</p><button className="button danger-button" onClick={onReset}>Сбросить Matter</button></section></div>
+    <div className="commissioning-grid"><section className="panel pairing-card"><div className={`big-status ${data?.commissioned ? "connected" : ""}`}>{data?.commissioned ? <Check size={25} /> : <CircleDot size={25} />}</div><h2>{data?.commissioned ? "Bridge подключён" : data ? "Готов к подключению" : "Ожидание Matter"}</h2><p>{data?.commissioned ? `Активных fabrics: ${data.fabrics}` : "Отсканируйте код в приложении Matter-контроллера."}</p>{qr && !data?.commissioned && <img src={qr} alt="Matter QR code" />}<div className="manual-code"><span>{data?.manualPairingCode ?? "Код появится после запуска Matter"}</span>{data?.manualPairingCode && <CopyButton value={data.manualPairingCode} label="Копировать код подключения" />}</div></section>
+      <section className="panel instructions"><h3>Как подключить</h3><ol><li>Убедитесь, что телефон и WB 8 находятся в одной локальной сети.</li><li>Откройте добавление Matter-устройства в контроллере.</li><li>Отсканируйте QR или введите код подключения.</li><li>Дождитесь появления созданных endpoints.</li></ol><button className="button ghost" disabled={busy || !data} onClick={onOpen}>Открыть окно подключения</button><hr /><h3>Сброс fabrics</h3><p>Конфигурация устройств и endpoint registry сохранятся.</p><button className="button danger-button" disabled={busy || !data} onClick={onReset}>Сбросить Matter</button></section></div>
   </>;
 }
 
-function PageHeader({ eyebrow, title, description, children }: { eyebrow: string; title: string; description: string; children?: React.ReactNode }) { return <header className="page-header"><div><small>{eyebrow}</small><h1>{title}</h1><p>{description}</p></div>{children}</header>; }
-function Nav({ active, icon, onClick, children }: { active: boolean; icon: string; onClick(): void; children: React.ReactNode }) { return <button className={active ? "active" : ""} onClick={onClick}><span>{icon}</span>{children}</button>; }
-function StatusDot({ ok, label }: { ok: boolean; label: string }) { return <div><i className={ok ? "ok" : ""} />{label}</div>; }
-function Stat({ label, value, good }: { label: string; value: string; good?: boolean }) { return <div className="stat"><small>{label}</small><strong className={good ? "good" : ""}>{value}</strong></div>; }
+function Nav({ active, icon: Icon, onClick, children }: { active: boolean; icon: LucideIcon; onClick(): void; children: string }) { return <button className={active ? "active" : ""} aria-label={children} aria-current={active ? "page" : undefined} title={children} onClick={onClick}><Icon size={17} /><span className="sidebar-label">{children}</span></button>; }
+function WayBridge() { return <svg width="26" height="26" viewBox="0 0 28 28" fill="none" aria-hidden="true"><path d="M4 21V8l5 5 5-6 5 6 5-5v13M4 17h20M9 13v8m10-8v8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>; }
 function messageOf(error: unknown) { return error instanceof Error ? error.message : String(error); }
 function optionalNumber(value: string) { return value === "" ? undefined : Number(value); }
-function iconFor(type: MatterDeviceType) { return type.includes("light") ? "☼" : type.includes("sensor") ? "◉" : type === "heating_thermostat" ? "♨" : type === "window_covering" ? "▥" : "⌁"; }
-function deviceHealth(device: MatterDeviceConfig, topics: MqttTopicInfo[]) { const byName = new Map(topics.map(topic => [topic.topic, topic])); const values = Object.values(device.attributes).map(binding => byName.get(binding.stateTopic)); return values.length && values.every(topic => topic?.value !== undefined && !topic.error) ? { ok: true, label: "MQTT OK" } : { ok: false, label: "Нет данных" }; }
-function isReadonly(topic: MqttTopicInfo) { return topic.metadata.readonly === true || topic.metadata.readonly === "1"; }
+function iconFor(type: MatterDeviceType): LucideIcon { return type.includes("light") ? Lightbulb : type === "humidity_sensor" ? Waves : type.includes("sensor") ? Thermometer : type === "heating_thermostat" ? Thermometer : type === "window_covering" ? Blinds : Unplug; }
+function deviceHealth(device: MatterDeviceConfig, byName: Map<string, MqttTopicInfo>) { const values = Object.values(device.attributes).map(binding => byName.get(binding.stateTopic)); return values.length && values.every(topic => topic?.value !== undefined && !topic.error) ? { ok: true, label: "MQTT OK" } : { ok: false, label: "Нет данных" }; }
 
 function defaultBinding(definition: AttributeDefinition): AttributeBinding {
   let enumMap: Record<string, string | number | boolean> | undefined;

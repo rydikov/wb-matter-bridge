@@ -62,6 +62,12 @@ export class MqttService extends EventEmitter {
     this.events.emitEvent("mqtt.command", { topic, value });
   }
 
+  /** State/metadata for explicitly commissioned physical peers, never a command. */
+  async publishRetained(topic: string, value: string): Promise<void> {
+    if (!this.client || !this.connected) throw new Error("MQTT broker недоступен");
+    await this.client.publishAsync(topic, value, { qos: 1, retain: true });
+  }
+
   listTopics(): MqttTopicInfo[] {
     return [...this.topics.values()].sort((a, b) => a.topic.localeCompare(b.topic, "ru"));
   }
@@ -71,8 +77,19 @@ export class MqttService extends EventEmitter {
   }
 
   private handleMessage(topic: string, value: string, retained: boolean): void {
+    if (/^\/devices\/[^/]+\/controls\/[^/]+\/on$/.test(topic)) {
+      // Retained commands from previous sessions must never operate a physical device.
+      if (!retained) this.emit("command", { topic, value });
+      return;
+    }
     const parsed = parseControlTopic(topic);
     if (!parsed) return;
+    if (parsed.kind === "meta" && value === "") {
+      this.topics.delete(parsed.baseTopic);
+      this.emit("catalog", { topic: parsed.baseTopic, metadata: {}, error: "r" } satisfies MqttTopicInfo);
+      this.events.emitEvent("mqtt.topic", { topic: parsed.baseTopic });
+      return;
+    }
     const existing = this.topics.get(parsed.baseTopic) ?? { topic: parsed.baseTopic, metadata: {} };
     existing.updatedAt = new Date().toISOString();
     existing.retained = retained;

@@ -8,6 +8,8 @@
 
 MQTT discovery используется только как каталог `/devices/#` и подсказка для выбора топиков. Обнаруженный MQTT control никогда не должен автоматически создавать Matter endpoint.
 
+Обратное направление — явно подключённые пользователем сторонние Matter nodes → виртуальные MQTT-устройства WB. Оно находится в разделе «Сторонние Matter», имеет отдельный controller fabric и не относится к draft/apply endpoints моста.
+
 ## Технологии и целевая среда
 
 - Node.js 24 LTS, TypeScript, ESM.
@@ -54,6 +56,11 @@ Production `npm start` ожидает собранный `dist/`. Docker исп�
 - `src/server/draftManager.ts` — draft CRUD, ревизии, diff и endpoint allocation.
 - `src/server/mqttService.ts` — MQTT connection, WB topic catalog, metadata и команды.
 - `src/server/matterService.ts` — динамические Matter endpoints и MQTT↔Matter синхронизация.
+- `src/server/controllerAdapter.ts` — native matter.js ClientNode API, отдельная identity `wb-matter-controller`, commissioning, подписки и команды физических устройств.
+- `src/server/controllerService.ts` — жизненный цикл сторонних устройств и публикация виртуальных WB devices.
+- `src/server/controllerMapping.ts` — разрешённые каналы Matter→WB, преобразования и валидация команд; произвольные clusters запрещены.
+- `src/server/controllerStore.ts` — атомарный реестр названий и журнал очистки retained-топиков `runtime/controller-devices.json`.
+- `src/shared/controllerTypes.ts`, `src/web/ControllerPage.tsx` — DTO и UI сторонних устройств.
 - `src/server/matterBootstrap.ts` — конфигурация Node.js adapter до загрузки Matter API. Здесь `@matter/main` должен импортироваться динамически только после установки `defaultStoragePath`; статический импорт приводит к `NodeJsAlreadyInitializedError`.
 - `src/server/api.ts` — Fastify REST/SSE и static UI.
 - `src/web/App.tsx` — русскоязычный UI.
@@ -101,6 +108,9 @@ Matter runtime хранится отдельно:
 12. `draftRevision` защищает от параллельного редактирования draft, `configRevision` — от перезаписи уже применённой конфигурации другой вкладкой.
 13. Произвольные Matter clusters и attributes в v1 запрещены.
 14. Не передавать внутренний UUID напрямую в Matter `SerialNumber`/`UniqueId`: UUID длиной 36 превышает лимит 32. Serial генерируется `matterSerialNumber()`, а UniqueId генерирует и сохраняет matter.js.
+15. Для сторонних Matter-устройств MQTT state публикуется только из прочитанных/полученных по подписке значений. Нельзя делать optimistic update после MQTT/UI-команды. Retained `/on` при повторной подписке игнорируется.
+16. Один явно commissioned Matter node создаёт один WB device `matter_<hex-id>`; каналы имеют стабильные имена `epN_*`. Переименование не меняет MQTT ID. Удаление снимает только controller fabric и очищает retained-топики, журнал сохраняется до успешной очистки.
+17. Controller mutations применяются сразу после валидации и сериализуются; это отдельный жизненный цикл, не изменяющий `config.json`, draftRevision или registry endpoints моста. Сброс моста не сбрасывает controller fabric.
 
 ## Поддерживаемые формы Matter
 
@@ -148,6 +158,9 @@ Matter runtime хранится отдельно:
 - `POST /matter/reset`
 - `GET /schema/config`
 - `GET /device-types`
+- `GET/POST /controller/devices`
+- `PUT/DELETE /controller/devices/:id`
+- `POST /controller/devices/:id/controls/:control`
 
 UI работает без встроенной авторизации только в доверенной локальной сети. CORS не включать. Mutation requests проверяют same-host Origin; сохранять CSP и остальные security headers.
 
@@ -184,10 +197,12 @@ docker compose config --quiet
 
 При изменении Matter-модели дополнительно запускать `scripts/create-smoke-data.mjs` и стартовать собранный backend с отдельным временным `WB_MATTER_DATA`/`WB_MATTER_STORAGE_PATH`.
 
+Для контроллера дополнительно запускать `node scripts/controller-smoke.mjs` после сборки. Скрипт использует временные Matter identities, реальный Matter-протокол и программные endpoints, а MQTT sink имитирует. Не использовать настоящие устройства или существующий каталог runtime для автоматического smoke.
+
 ## Известные ограничения и незавершённая внешняя проверка
 
 - Полный integration test с отдельным Mosquitto ещё не автоматизирован.
-- Matter controller tests чтения, команд и subscriptions ещё не автоматизированы.
+- Чтение, команды, subscriptions, рестарт и удаление сторонних устройств проверяются `scripts/controller-smoke.mjs`; проверки физических Matter-устройств остаются ручными.
 - Ручные проверки Apple Home, Google Home и Home Assistant должны выполняться в реальной локальной сети WB; Alexa — best effort.
 - Dockerfile и Compose валидны, но локальная полная Docker-сборка ранее была остановлена из-за зависания доступа BuildKit к npm registry. Не трактовать это как ошибку TypeScript-сборки: локальные typecheck/test/build проходят.
 - Проект v1 предназначен для локального использования без формальной Matter-сертификации.

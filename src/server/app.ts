@@ -4,6 +4,9 @@ import { DraftManager } from "./draftManager.js";
 import { BridgeEventBus } from "./eventBus.js";
 import { MatterService } from "./matterService.js";
 import { MqttService } from "./mqttService.js";
+import { MatterControllerAdapter } from "./controllerAdapter.js";
+import { ControllerService } from "./controllerService.js";
+import { ControllerStore } from "./controllerStore.js";
 
 export async function run(): Promise<void> {
   process.env.WB_STARTED_AT = new Date().toISOString();
@@ -16,7 +19,9 @@ export async function run(): Promise<void> {
   const matter = new MatterService(mqtt, events);
   await mqtt.start();
   await matter.start(config, registry);
-  const api = await createApi({ store, drafts, mqtt, matter, events });
+  const controller = new ControllerService(new MatterControllerAdapter(), mqtt, new ControllerStore(dataDirectory), events);
+  await controller.start();
+  const api = await createApi({ store, drafts, mqtt, matter, controller, events });
   await api.listen({ host: config.bridge.listenAddress, port: config.bridge.uiPort });
 
   let closing = false;
@@ -24,7 +29,9 @@ export async function run(): Promise<void> {
     if (closing) return;
     closing = true;
     api.log.info({ signal }, "Stopping WB Matter Bridge");
-    await api.close();
+    const closingApi = api.close();
+    await controller.stop();
+    await closingApi;
     await mqtt.stop();
     await matter.stop();
   };
