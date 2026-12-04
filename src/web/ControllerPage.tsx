@@ -1,8 +1,11 @@
 import { useEffect, useState } from "react";
 import type { ControllerControl, ControllerSnapshot } from "../shared/controllerTypes";
 import { api } from "./api";
+import { Cable, Plus } from "lucide-react";
+import { EmptyState, Loading, PageHeader, Stat, useDialog } from "./ui";
 
 export function ControllerPage() {
+  const dialog = useDialog();
   const [snapshot, setSnapshot] = useState<ControllerSnapshot>();
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
@@ -13,7 +16,7 @@ export function ControllerPage() {
   useEffect(() => {
     let disposed = false;
     let timer: number | undefined;
-    const refresh = () => void api.getController().then(value => { if (!disposed) setSnapshot(value); })
+    const refresh = () => void api.getController().then(value => { if (!disposed) { setSnapshot(value); setError(""); } })
       .catch(error => { if (!disposed) setError(String(error.message)); });
     refresh();
     const events = new EventSource("/api/v1/events");
@@ -38,9 +41,10 @@ export function ControllerPage() {
   const disabled = busy || Boolean(snapshot?.busy) || !snapshot?.started;
 
   return <>
-    <header className="page-header"><div><small>Matter → Wiren Board</small><h1>Сторонние Matter</h1><p>Подключённые устройства появляются в Wiren Board с каналами управления и состояния.</p></div></header>
+    <PageHeader eyebrow="Matter → Wiren Board" title="Сторонние Matter" description="Подключите Matter-устройства и управляйте ими через каналы Wiren Board." />
+    <div className="stats device-stats"><Stat label="Подключённые устройства" value={snapshot?.devices.length ?? "—"} /><Stat label="На связи" value={snapshot?.devices.filter(device => device.connected).length ?? "—"} good /><Stat label="Контроллер" value={snapshot ? snapshot.started ? "Запущен" : "Недоступен" : "Загрузка…"} /></div>
     {(error || snapshot?.error) && <div className="alert" role="alert">{error || snapshot?.error}</div>}
-    {notice && <p role="status">{notice}</p>}
+    {notice && <p className="notice" role="status">{notice}</p>}
     <form className="panel controller-pair" onSubmit={event => {
       event.preventDefault();
       void run(async () => {
@@ -51,9 +55,11 @@ export function ControllerPage() {
         } finally { setCode(""); }
       }, "Устройство подключено. MQTT-каналы будут опубликованы при соединении с брокером.");
     }}>
-      <h2>Добавить устройство</h2>
+      <div className="controller-heading"><Plus size={18} /><h2>Добавить устройство</h2></div>
+      <details className="controller-help"><summary>Как подготовить устройство к подключению</summary>
       <p>Устройство должно быть в локальной IP-сети. Для Wi-Fi сначала настройте сеть в приложении производителя; для Thread нужен пограничный маршрутизатор. BLE здесь не используется.</p>
       <p>Откройте режим подключения на устройстве. Если оно уже добавлено в умный дом, получите новый код через функцию «Поделиться устройством» существующего контроллера.</p>
+      </details>
       <div className="field-grid">
         <label>Название<input required maxLength={80} value={name} onChange={event => setName(event.target.value)} placeholder="Лампа в спальне" disabled={disabled} /></label>
         <label>Код Matter<input required type="password" autoComplete="off" maxLength={256} value={code} onChange={event => setCode(event.target.value)} placeholder="Ручной код или MT:…" disabled={disabled} /></label>
@@ -61,15 +67,16 @@ export function ControllerPage() {
       </div>
       <small>Подключение может занять несколько минут. Добавление и удаление выполняются сразу, независимо от черновика устройств моста.</small>
     </form>
-    {!snapshot?.devices.length && <div className="panel controller-pair"><p>Подключённых сторонних устройств пока нет.</p></div>}
+    {!snapshot && !error && <Loading label="Загрузка сторонних устройств…" />}
+    {snapshot && !snapshot.devices.length && <EmptyState icon={Cable} title="Нет подключённых устройств"><p>Введите название и код Matter, чтобы добавить первое устройство.</p></EmptyState>}
     {snapshot?.devices.map(device => <section className="panel controller-device" key={device.id}>
       <header><div><h2>{device.name}</h2><code>/devices/{device.mqttId}</code></div><span className={`pill ${device.connected ? "ok" : "warn"}`}>{device.connected ? "На связи" : "Нет связи"}</span>
-        <button className="button ghost" disabled={disabled} onClick={() => {
-          const name = window.prompt("Название устройства", device.name);
+        <button className="button ghost" disabled={disabled} onClick={async () => {
+          const name = await dialog({ title: "Переименовать устройство", body: "MQTT ID и имена каналов сохранятся.", initialValue: device.name, confirm: "Сохранить" });
           if (name?.trim()) void run(() => api.renameControllerDevice(device.id, name), "Название сохранено.");
         }}>Переименовать</button>
-        <button className="button danger-button" disabled={disabled} onClick={() => {
-          if (window.confirm(`Удалить «${device.name}» из этого контроллера и его виртуальное устройство WB? Подключения к другим умным домам сохранятся. Устройство должно быть на связи.`)) {
+        <button className="button danger-button" disabled={disabled} onClick={async () => {
+          if (await dialog({ title: `Удалить «${device.name}»?`, body: "Будет удалено подключение к этому контроллеру и виртуальное устройство WB. Подключения к другим умным домам сохранятся. Устройство должно быть на связи.", danger: true, confirm: "Удалить подключение" })) {
             void run(() => api.removeControllerDevice(device.id), "Подключение удалено. MQTT-топики очищаются при доступности брокера.");
           }
         }}>Удалить</button>
