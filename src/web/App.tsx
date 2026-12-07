@@ -6,7 +6,7 @@ import { isReadonly } from "./mqttModel";
 import { useBridgeData } from "./useBridgeData";
 import QRCode from "qrcode";
 import { deviceTemplates, templateFor, type AttributeDefinition } from "../shared/deviceTemplates";
-import type { AttributeBinding, DeviceDraftResponse, MatterDeviceConfig, MatterDeviceType, MqttTopicInfo } from "../shared/types";
+import type { AttributeBinding, DeviceDraftResponse, MatterCommissioningInfo, MatterDeviceConfig, MatterDeviceType, MqttTopicInfo } from "../shared/types";
 import { api } from "./api";
 import { ControllerPage } from "./ControllerPage";
 
@@ -100,10 +100,8 @@ export function App() {
       />}
       {tab === "mqtt" && <MqttPage topics={topics} status={status} config={config} live={live} />}
       {tab === "controller" && <ControllerPage />}
-      {tab === "commissioning" && <CommissioningPage data={commissioning} busy={busy} onOpen={() => run(async () => {
-        setCommissioning(await api.openCommissioning());
-      })} onReset={() => run(async () => {
-        if (!await dialog({ title: "Сбросить Matter fabrics?", body: "Мост будет отключён от умных домов. Список устройств, endpoint registry и сторонние Matter-устройства сохранятся.", confirm: "Сбросить Matter", danger: true })) return;
+      {tab === "commissioning" && <CommissioningPage data={commissioning} busy={busy} onReset={() => run(async () => {
+        if (!await dialog({ title: "Сбросить подключения Matter?", body: "Мост будет отключён от умных домов. Список устройств, endpoint registry и сторонние Matter-устройства сохранятся.", confirm: "Сбросить Matter", danger: true })) return;
         setCommissioning(await api.resetMatter());
       })} />}
     </main></div>
@@ -213,12 +211,58 @@ function BindingFields({ definition, binding, topics, onChange }: { definition: 
   </div>;
 }
 
-function CommissioningPage({ data, busy, onOpen, onReset }: { data: any; busy: boolean; onOpen(): void; onReset(): void }) {
-  const [qr, setQr] = useState("");
-  useEffect(() => { let disposed = false; setQr(""); if (data?.qrPairingCode) void QRCode.toDataURL(data.qrPairingCode, { width: 260, margin: 2 }).then(value => { if (!disposed) setQr(value); }).catch(() => { /* Manual pairing code remains available. */ }); return () => { disposed = true; }; }, [data?.qrPairingCode]);
+function CommissioningPage({ data, busy, onReset }: { data?: MatterCommissioningInfo; busy: boolean; onReset(): void }) {
+  const commissioned = data?.commissioned ?? false;
+  const qrCode = commissioned ? undefined : data?.qrPairingCode;
+  const manualCode = commissioned ? undefined : data?.manualPairingCode;
+  const canPair = Boolean(qrCode || manualCode);
+  const [qr, setQr] = useState<{ code: string; url: string }>();
+  useEffect(() => {
+    if (!qrCode) {
+      setQr(undefined);
+      return;
+    }
+    let disposed = false;
+    void QRCode.toDataURL(qrCode, { width: 260, margin: 2 }).then(url => {
+      if (!disposed) setQr({ code: qrCode, url });
+    }).catch(() => { /* Manual pairing code remains available. */ });
+    return () => { disposed = true; };
+  }, [qrCode]);
   return <><PageHeader title="Подключение Matter" />
-    <div className="commissioning-grid"><section className="panel pairing-card"><div className={`big-status ${data?.commissioned ? "connected" : ""}`}>{data?.commissioned ? <Check size={25} /> : <CircleDot size={25} />}</div><h2>{data?.commissioned ? "Bridge подключён" : data ? "Готов к подключению" : "Ожидание Matter"}</h2>{data?.commissioned && <p>Fabrics: {data.fabrics}</p>}{qr && !data?.commissioned && <img src={qr} alt="Matter QR code" />}<div className="manual-code"><span>{data?.manualPairingCode?.replace(/^(\d{4})(\d{3})(\d{4})$/, "$1-$2-$3") ?? "Код появится после запуска Matter"}</span>{data?.manualPairingCode && <CopyButton value={data.manualPairingCode} label="Копировать код подключения" />}</div></section>
-      <section className="panel instructions"><h3>Как подключить</h3><ol><li>Подключите телефон к сети WB.</li><li>Добавьте Matter-устройство в приложении умного дома.</li><li>Отсканируйте QR или введите код.</li></ol><button className="button ghost" disabled={busy || !data} onClick={onOpen}>Открыть окно подключения</button><hr /><h3>Сброс fabrics</h3><button className="button danger-button" disabled={busy || !data} onClick={onReset}>Сбросить Matter</button></section></div>
+    <div className="commissioning-grid">
+      <section className="panel pairing-card">
+        <div className={`big-status ${commissioned ? "connected" : ""}`}>{commissioned ? <Check size={25} /> : <CircleDot size={25} />}</div>
+        <h2>{commissioned ? "Мост подключён" : canPair ? "Готов к подключению" : "Ожидание Matter"}</h2>
+        {commissioned && <p>Подключено Matter-сетей: {data?.fabrics}</p>}
+        {qrCode && qr?.code === qrCode && <img src={qr.url} alt="QR-код подключения Matter" />}
+        {manualCode && <div className="manual-code">
+          <span>{manualCode.replace(/^(\d{4})(\d{3})(\d{4})$/, "$1-$2-$3")}</span>
+          <CopyButton value={manualCode} label="Копировать код подключения" />
+        </div>}
+        {!commissioned && !canPair && <p>Код появится после запуска Matter.</p>}
+      </section>
+      <section className="panel instructions">
+        {commissioned ? <>
+          <h3>Как добавить мост в другой умный дом</h3>
+          <ol>
+            <li>Откройте настройки моста в приложении умного дома, к которому он уже подключён.</li>
+            <li>Включите режим сопряжения или выберите добавление в другую систему. Скопируйте код, который выдаст приложение.</li>
+            <li>В новом приложении добавьте Matter-устройство и введите этот код, пока действует режим сопряжения.</li>
+          </ol>
+        </> : <>
+          <h3>Первое подключение</h3>
+          <ol>
+            <li>Подключите телефон к сети WB.</li>
+            <li>Выберите добавление Matter-устройства в приложении умного дома.</li>
+            <li>Отсканируйте QR-код или введите код с этой страницы.</li>
+          </ol>
+        </>}
+        <hr />
+        <h3>Сброс подключений Matter</h3>
+        <p id="matter-reset-description">Сброс отключит мост от всех умных домов. Чтобы снова управлять его устройствами через Matter, добавьте мост заново в нужных приложениях.</p>
+        <button className="button danger-button" aria-describedby="matter-reset-description" disabled={busy || (!commissioned && !canPair)} onClick={onReset}>Сбросить Matter</button>
+      </section>
+    </div>
   </>;
 }
 

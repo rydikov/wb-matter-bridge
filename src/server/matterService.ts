@@ -23,7 +23,7 @@ import { BridgedNodeEndpoint } from "@matter/main/endpoints/bridged-node";
 import { Thermostat } from "@matter/main/clusters/thermostat";
 import { ColorControl } from "@matter/main/clusters/color-control";
 import { WindowCovering } from "@matter/main/clusters/window-covering";
-import type { AppConfig, AttributeBinding, EndpointRegistry, MatterDeviceConfig, MqttTopicInfo } from "../shared/types.js";
+import type { AppConfig, AttributeBinding, EndpointRegistry, MatterCommissioningInfo, MatterDeviceConfig, MqttTopicInfo } from "../shared/types.js";
 import {
   decodeMqttValue,
   encodeMqttValue,
@@ -69,7 +69,7 @@ export class MatterService {
 
   async start(config: AppConfig, registry: EndpointRegistry): Promise<void> {
     try {
-      this.server = await ServerNode.create({
+      const server = await ServerNode.create({
         id: "wb-matter-bridge",
         network: { port: config.bridge.port },
         productDescription: { name: config.bridge.name, deviceType: AggregatorEndpoint.deviceType },
@@ -87,12 +87,21 @@ export class MatterService {
           serialNumber: "wb-matter-bridge-001",
         },
       });
+      this.server = server;
+      const commissioningChanged = () => this.events.emitEvent("matter.commissioning.changed");
+      server.lifecycle.online.on(() => {
+        // A factory reset disposes behavior observers before the node comes back online.
+        const { fabricsChanged } = server.events.commissioning;
+        fabricsChanged.off(commissioningChanged);
+        fabricsChanged.on(commissioningChanged);
+        commissioningChanged();
+      });
       this.aggregator = new Endpoint(AggregatorEndpoint, { id: "aggregator", number: 1 }) as AnyEndpoint;
-      await this.server.add(this.aggregator);
+      await server.add(this.aggregator);
       for (const device of config.devices) await this.addDevice(device, registry);
       this.rebuildTopicBindings();
       await this.hydrateFromCatalog();
-      await this.server.start();
+      await server.start();
       this.started = true;
       this.events.emitEvent("matter.started", this.commissioningInfo());
     } catch (error) {
@@ -165,7 +174,7 @@ export class MatterService {
     };
   }
 
-  commissioningInfo(): { commissioned: boolean; fabrics: number; qrPairingCode?: string; manualPairingCode?: string } {
+  commissioningInfo(): MatterCommissioningInfo {
     if (!this.server) return { commissioned: false, fabrics: 0 };
     const commissioning = (this.server.state as Record<string, any>).commissioning ?? {};
     const codes = commissioning.pairingCodes ?? {};

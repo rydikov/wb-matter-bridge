@@ -120,3 +120,10 @@ export interface BridgeStatus {
   configRevision: number;
   deviceCount: number;
 }
+
+export interface MatterCommissioningInfo {
+  commissioned: boolean;
+  fabrics: number;
+  qrPairingCode?: string;
+  manualPairingCode?: string;
+}

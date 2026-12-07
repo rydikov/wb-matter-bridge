@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import type { AppConfig, BridgeStatus, DeviceDraftResponse, MqttTopicInfo } from "../shared/types";
+import type { AppConfig, BridgeStatus, DeviceDraftResponse, MatterCommissioningInfo, MqttTopicInfo } from "../shared/types";
 import { api } from "./api";
 
 // Keep unchanged rows referentially stable so memoized MQTT rows do not render again.
@@ -16,7 +16,7 @@ export function useBridgeData() {
   const [topics, setTopics] = useState<MqttTopicInfo[]>([]);
   const [status, setStatus] = useState<BridgeStatus>();
   const [config, setConfig] = useState<AppConfig>();
-  const [commissioning, setCommissioning] = useState<any>();
+  const [commissioning, setCommissioning] = useState<MatterCommissioningInfo>();
   const [loadError, setLoadError] = useState("");
   const [live, setLive] = useState(false);
   const refresh = useCallback(async () => {
@@ -51,7 +51,7 @@ export function useBridgeData() {
     source.onerror = () => setLive(false);
     source.onmessage = () => schedule(true);
     source.addEventListener("mqtt.topic", () => schedule(false));
-    ["mqtt.connected", "mqtt.disconnected", "mqtt.error", "config.applied", "matter.factory-reset", "draft.created", "draft.updated", "draft.deleted", "draft.discarded"].forEach(name => source.addEventListener(name, () => schedule(true)));
+    ["mqtt.connected", "mqtt.disconnected", "mqtt.error", "config.applied", "matter.commissioning.changed", "matter.factory-reset", "draft.created", "draft.updated", "draft.deleted", "draft.discarded"].forEach(name => source.addEventListener(name, () => schedule(true)));
     return () => { disposed = true; clearTimeout(timer); source.close(); };
   }, [refresh]);
   return { draft, setDraft, topics, status, config, commissioning, setCommissioning, loadError, live, refresh };

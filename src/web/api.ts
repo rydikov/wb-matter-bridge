@@ -1,4 +1,4 @@
-import type { AppConfig, DeviceDraftResponse, MatterDeviceConfig, MqttTopicInfo, ValidationResult } from "../shared/types";
+import type { AppConfig, DeviceDraftResponse, MatterCommissioningInfo, MatterDeviceConfig, MqttTopicInfo, ValidationResult } from "../shared/types";
 import type { ControllerSnapshot } from "../shared/controllerTypes";
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
@@ -24,7 +24,7 @@ export const api = {
   getTopics: () => request<MqttTopicInfo[]>("/api/v1/mqtt/topics"),
   getConfig: () => request<AppConfig>("/api/v1/config"),
   getStatus: () => request<any>("/api/v1/status"),
-  getCommissioning: () => request<any>("/api/v1/matter/commissioning"),
+  getCommissioning: () => request<MatterCommissioningInfo>("/api/v1/matter/commissioning"),
   createDevice: (device: Omit<MatterDeviceConfig, "id" | "endpointId">, revision: number) =>
     request<{ draft: DeviceDraftResponse }>("/api/v1/devices", json({ device, expectedDraftRevision: revision })),
   updateDevice: (id: string, device: Omit<MatterDeviceConfig, "id" | "endpointId">, revision: number) =>
@@ -35,6 +35,5 @@ export const api = {
   validate: () => request<ValidationResult>("/api/v1/config/validate", json({})),
   apply: (draftRevision: number, configRevision: number) =>
     request<{ draft: DeviceDraftResponse }>("/api/v1/config/apply", json({ expectedDraftRevision: draftRevision, expectedConfigRevision: configRevision })),
-  openCommissioning: () => request<any>("/api/v1/matter/commissioning/open", json({})),
-  resetMatter: () => request<any>("/api/v1/matter/reset", json({ confirmation: "СБРОСИТЬ MATTER" })),
+  resetMatter: () => request<MatterCommissioningInfo>("/api/v1/matter/reset", json({ confirmation: "СБРОСИТЬ MATTER" })),
 };
