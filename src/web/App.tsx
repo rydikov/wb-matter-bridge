@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Activity, Boxes, Cable, Check, ChevronRight, CircleDot, Cpu, House, Lightbulb, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Pencil, Plus, Radio, Search, Sun, Thermometer, Trash2, Unplug, Blinds, Waves, type LucideIcon } from "lucide-react";
 import { MqttPage } from "./MqttPage";
-import { EmptyState, Loading, Modal, PageHeader, Stat, StatusDot, readPreference, savePreference, useDialog, CopyButton } from "./ui";
+import { EmptyState, Loading, Modal, PageHeader, StatusDot, readPreference, savePreference, useDialog, CopyButton } from "./ui";
 import { isReadonly } from "./mqttModel";
 import { useBridgeData } from "./useBridgeData";
 import QRCode from "qrcode";
@@ -117,12 +117,10 @@ function DevicesPage(props: {
   const [search, setSearch] = useState("");
   const visible = devices.filter(device => `${device.name} ${device.room ?? ""} ${deviceTemplates[device.type].label}`.toLowerCase().includes(search.toLowerCase()));
   const byTopic = useMemo(() => new Map(props.topics.map(topic => [topic.topic, topic])), [props.topics]);
-  const healthy = devices.filter(device => deviceHealth(device, byTopic).ok && props.mqttConnected).length;
   return <>
     <PageHeader title="Устройства">
       <button className="button primary" disabled={!props.draft || props.busy} onClick={props.onCreate}><Plus size={16} />Создать устройство</button>
     </PageHeader>
-    <div className="stats device-stats"><Stat label="Устройства моста" value={devices.length} /><Stat label="Получают MQTT-данные" value={healthy} good={healthy > 0} /><Stat label="Ревизия конфигурации" value={<span className="mono">{props.draft ? `r${props.draft.configRevision}` : "—"}</span>} /></div>
     {props.draft?.dirty && <div className="draft-bar">
       <span><strong>Есть неприменённые изменения</strong></span>
       <div><button className="button ghost" disabled={props.busy} onClick={props.onDiscard}>Отменить</button><button className="button accent" disabled={props.busy} onClick={props.onApply}>Проверить и применить</button></div>
