@@ -27,7 +27,7 @@ export async function createApi(options: {
   events: BridgeEventBus;
 }): Promise<FastifyInstance> {
   const { store, drafts, mqtt, matter, controller, events } = options;
-  const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? "info" }, trustProxy: false });
+  const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? "warn" }, trustProxy: false });
 
   app.addHook("onRequest", async (request, reply) => {
     reply.header("X-Content-Type-Options", "nosniff");

@@ -10,7 +10,7 @@ services:
     network_mode: host
     environment:
       TZ: Europe/Moscow
-      LOG_LEVEL: info
+      LOG_LEVEL: warn
       WB_MATTER_DATA: /data
       WB_MATTER_STORAGE_PATH: /data/runtime/matter
     volumes:

@@ -9,8 +9,8 @@ config.trapProcessSignals = false;
 // Configure @matter/nodejs first, then load the public Matter API.
 const { Logger } = await import("@matter/main");
 
-const requestedLevel = process.env.LOG_LEVEL ?? "info";
+const requestedLevel = process.env.LOG_LEVEL ?? "warn";
 Logger.level = ["debug", "info", "notice", "warn", "error", "fatal"].includes(requestedLevel)
   ? requestedLevel
-  : "info";
+  : "warn";
 Logger.format = "plain";
