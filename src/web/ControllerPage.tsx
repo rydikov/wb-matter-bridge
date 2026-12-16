@@ -42,7 +42,7 @@ export function ControllerPage() {
 
   return <>
     <PageHeader title="Сторонние Matter" />
-    <div className="stats device-stats"><Stat label="Подключённые устройства" value={snapshot?.devices.length ?? "—"} /><Stat label="На связи" value={snapshot?.devices.filter(device => device.connected).length ?? "—"} good /><Stat label="Контроллер" value={snapshot ? snapshot.started ? "Запущен" : "Недоступен" : "Загрузка…"} /></div>
+    <div className="stats device-stats"><Stat label="Подключённые устройства" value={snapshot?.devices.length ?? "—"} /><Stat label="Онлайн" value={snapshot?.devices.filter(device => device.connected).length ?? "—"} good /><Stat label="Контроллер" value={snapshot ? snapshot.started ? "Запущен" : "Недоступен" : "Загрузка…"} /></div>
     {(error || snapshot?.error) && <div className="alert" role="alert">{error || snapshot?.error}</div>}
     {notice && <p className="notice" role="status">{notice}</p>}
     <form className="panel controller-pair" onSubmit={event => {
