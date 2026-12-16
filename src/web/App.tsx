@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type MouseEvent } from "react";
 import { Activity, Boxes, Cable, Check, ChevronRight, CircleDot, Cpu, House, Lightbulb, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Pencil, Plus, Radio, Search, Sun, Thermometer, Trash2, Unplug, Blinds, Waves, type LucideIcon } from "lucide-react";
 import { MqttPage } from "./MqttPage";
 import { EmptyState, Loading, Modal, PageHeader, StatusDot, readPreference, savePreference, useDialog, CopyButton } from "./ui";
@@ -10,11 +10,23 @@ import type { AttributeBinding, DeviceDraftResponse, MatterCommissioningInfo, Ma
 import { api } from "./api";
 import { ControllerPage } from "./ControllerPage";
 
-type Tab = "devices" | "mqtt" | "commissioning" | "controller";
+const sections = {
+  devices: { path: "/", label: "Устройства", icon: Boxes },
+  controller: { path: "/controller", label: "Сторонние Matter", icon: Cable },
+  mqtt: { path: "/mqtt", label: "MQTT-топики", icon: Activity },
+  commissioning: { path: "/commissioning", label: "Подключение Matter", icon: CircleDot },
+};
+const navigation = Object.values(sections);
+
+function currentSection() {
+  const pathname = window.location.pathname.replace(/\/$/, "") || "/";
+  return navigation.find(section => section.path === pathname) ?? sections.devices;
+}
+
 type EditableDevice = Omit<MatterDeviceConfig, "id" | "endpointId"> & { id?: string; endpointId?: number | null };
 
 export function App() {
-  const [tab, setTab] = useState<Tab>("devices");
+  const [section, setSection] = useState(currentSection);
   const { draft, setDraft, topics, status, config, commissioning, setCommissioning, loadError, live, refresh } = useBridgeData();
   const [editor, setEditor] = useState<EditableDevice>();
   const [error, setError] = useState("");
@@ -22,13 +34,31 @@ export function App() {
   const [collapsed, setCollapsed] = useState(() => readPreference("wb-sidebar", "expanded") === "collapsed");
   const [theme, setTheme] = useState(() => readPreference("wb-theme", "system"));
   const dialog = useDialog();
+  const syncSection = useCallback(() => {
+    const nextSection = currentSection();
+    setSection(nextSection);
+    if (nextSection !== sections.devices) setEditor(undefined);
+  }, []);
+  useEffect(() => {
+    window.addEventListener("popstate", syncSection);
+    return () => window.removeEventListener("popstate", syncSection);
+  }, [syncSection]);
   useEffect(() => {
     const media = window.matchMedia("(prefers-color-scheme: dark)");
     const applyTheme = () => { const resolved = theme === "system" ? media.matches ? "dark" : "light" : theme; document.documentElement.dataset.theme = resolved; document.querySelector('meta[name="theme-color"]')?.setAttribute("content", resolved === "dark" ? "#101113" : "#f7f8fa"); };
     applyTheme(); savePreference("wb-theme", theme); media.addEventListener("change", applyTheme);
     return () => media.removeEventListener("change", applyTheme);
   }, [theme]);
-  const sections = { devices: "Устройства", controller: "Сторонние Matter", mqtt: "MQTT-топики", commissioning: "Подключение Matter" };
+
+  const navigate = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    const { href, pathname } = event.currentTarget;
+    if (href === window.location.href) return;
+    window.history.pushState(null, "", pathname);
+    syncSection();
+    window.scrollTo(0, 0);
+  };
 
   const run = async (action: () => Promise<void>) => {
     setBusy(true); setError("");
@@ -69,25 +99,26 @@ export function App() {
   return <div className={`app-shell ${collapsed ? "sidebar-collapsed" : ""}`}>
     <a className="skip-link" href="#main-content">Перейти к содержимому</a>
     <aside className="sidebar">
-      <div className="brand"><span className="brand-mark"><MatterMark /></span><div className="sidebar-label"><strong>Matter Bridge</strong><small>WIREN BOARD</small></div></div>
+      <a className="brand" href={sections.devices.path} aria-label="Matter Bridge — Устройства" onClick={navigate}><span className="brand-mark"><MatterMark /></span><div className="sidebar-label"><strong>Matter Bridge</strong><small>WIREN BOARD</small></div></a>
       <nav aria-label="Основная навигация">
-        <Nav active={tab === "devices"} onClick={() => setTab("devices")} icon={Boxes}>Устройства</Nav>
-        <Nav active={tab === "controller"} onClick={() => setTab("controller")} icon={Cable}>Сторонние Matter</Nav>
-        <Nav active={tab === "mqtt"} onClick={() => setTab("mqtt")} icon={Activity}>MQTT-топики</Nav>
-        <Nav active={tab === "commissioning"} onClick={() => setTab("commissioning")} icon={CircleDot}>Подключение Matter</Nav>
+        {navigation.map(({ path, label, icon: Icon }) => (
+          <a key={path} href={path} aria-label={label} aria-current={section.path === path ? "page" : undefined} title={label} onClick={navigate}>
+            <Icon size={17} /><span className="sidebar-label">{label}</span>
+          </a>
+        ))}
       </nav>
       <div className="sidebar-bottom"><div className="connection-summary" aria-label="Состояние сервисов">
         <div title={status?.mqtt.connected ? "MQTT подключён" : "MQTT недоступен"}><Radio size={15} /><span className="sidebar-label">MQTT</span><StatusDot ok={status?.mqtt.connected} label={status?.mqtt.connected ? "На связи" : "Нет связи"} /></div>
         <div title={status?.matter.started ? "Matter запущен" : "Matter недоступен"}><Cpu size={15} /><span className="sidebar-label">Matter</span><StatusDot ok={status?.matter.started} label={status?.matter.started ? "Запущен" : "Ожидание"} /></div>
       </div><div className="sidebar-footer"><button className="icon-button collapse-button" title={collapsed ? "Развернуть меню" : "Свернуть меню"} aria-label={collapsed ? "Развернуть меню" : "Свернуть меню"} aria-expanded={!collapsed} onClick={() => { setCollapsed(!collapsed); savePreference("wb-sidebar", collapsed ? "expanded" : "collapsed"); }}>{collapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}</button></div></div>
     </aside>
-    <div className="workspace"><header className="toolbar"><div className="breadcrumbs"><House size={14} /><span>Matter Bridge</span><ChevronRight size={12} /><strong>{sections[tab]}</strong></div><div className="toolbar-right"><span className="toolbar-live"><StatusDot ok={live} label={live ? "Синхронизировано" : "Соединение…"} /></span><div className="theme-control">{theme === "dark" ? <Moon size={14} /> : theme === "light" ? <Sun size={14} /> : <Monitor size={14} />}<select aria-label="Тема интерфейса" value={theme} onChange={event => setTheme(event.target.value)}><option value="system">Системная</option><option value="dark">Тёмная</option><option value="light">Светлая</option></select></div></div></header>
+    <div className="workspace"><header className="toolbar"><div className="breadcrumbs"><House size={14} /><span>Matter Bridge</span><ChevronRight size={12} /><strong>{section.label}</strong></div><div className="toolbar-right"><span className="toolbar-live"><StatusDot ok={live} label={live ? "Синхронизировано" : "Соединение…"} /></span><div className="theme-control">{theme === "dark" ? <Moon size={14} /> : theme === "light" ? <Sun size={14} /> : <Monitor size={14} />}<select aria-label="Тема интерфейса" value={theme} onChange={event => setTheme(event.target.value)}><option value="system">Системная</option><option value="dark">Тёмная</option><option value="light">Светлая</option></select></div></div></header>
     <main className="content" id="main-content">
       {error && !editor && <div className="alert" role="alert"><pre>{error}</pre><button className="icon-button" aria-label="Закрыть ошибку" onClick={() => setError("")}>×</button></div>}
       {loadError && <div className="alert" role="alert"><span>Не удалось обновить данные: {loadError}</span><button className="button ghost" onClick={() => void refresh()}>Повторить</button></div>}
       {!live && draft && <div className="connection-banner" role="status"><Unplug size={16} />Нет связи с сервером. Переподключение…</div>}
       {!draft && !loadError && <Loading label="Подключение к Matter Bridge…" />}
-      {tab === "devices" && <DevicesPage
+      {section === sections.devices && <DevicesPage
         draft={draft} topics={topics} matterStarted={Boolean(status?.matter.started)} mqttConnected={Boolean(status?.mqtt.connected)} busy={busy}
         onCreate={() => setEditor(newDevice("on_off_light"))}
         onEdit={device => setEditor(structuredClone(device))}
@@ -98,9 +129,9 @@ export function App() {
         onApply={apply}
         onDiscard={() => run(async () => { if (draft) setDraft(await api.discard(draft.draftRevision)); })}
       />}
-      {tab === "mqtt" && <MqttPage topics={topics} status={status} config={config} live={live} />}
-      {tab === "controller" && <ControllerPage />}
-      {tab === "commissioning" && <CommissioningPage data={commissioning} busy={busy} onReset={() => run(async () => {
+      {section === sections.mqtt && <MqttPage topics={topics} status={status} config={config} live={live} />}
+      {section === sections.controller && <ControllerPage />}
+      {section === sections.commissioning && <CommissioningPage data={commissioning} busy={busy} onReset={() => run(async () => {
         if (!await dialog({ title: "Сбросить подключения Matter?", body: "Мост будет отключён от умных домов. Список устройств, endpoint registry и сторонние Matter-устройства сохранятся.", confirm: "Сбросить Matter", danger: true })) return;
         setCommissioning(await api.resetMatter());
       })} />}
@@ -264,7 +295,6 @@ function CommissioningPage({ data, busy, onReset }: { data?: MatterCommissioning
   </>;
 }
 
-function Nav({ active, icon: Icon, onClick, children }: { active: boolean; icon: LucideIcon; onClick(): void; children: string }) { return <button className={active ? "active" : ""} aria-label={children} aria-current={active ? "page" : undefined} title={children} onClick={onClick}><Icon size={17} /><span className="sidebar-label">{children}</span></button>; }
 function MatterMark() {
   return <svg width="24" height="24" viewBox="0 0 74.325 72.644" fill="currentColor" aria-hidden="true">
     <path d="M65.715 32.905c-7.996 2.19-15.164 7.406-19.636 15.152s-5.407 16.568-3.306 24.587l7.835-4.526a23.9 23.9 0 0 1 1.105-11.836l18.309 10.569 4.303-2.487v-4.967L56.016 48.829a23.92 23.92 0 0 1 9.699-6.879z" />

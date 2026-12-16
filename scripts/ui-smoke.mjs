@@ -16,7 +16,8 @@ page.on("console", message => { if (message.type() === "error" && !message.text(
 const results = [];
 const check = (name, extra = {}) => { results.push({ name, ...extra }); console.log(`PASS ${name}`, JSON.stringify(extra)); };
 const screenshot = name => page.screenshot({ path: `${output}/${name}.png`, fullPage: true });
-const nav = label => page.getByRole("navigation").getByRole("button", { name: label, exact: true }).click();
+const navLink = label => page.getByRole("navigation").getByRole("link", { name: label, exact: true });
+const nav = label => navLink(label).click();
 const emit = name => page.evaluate(event => window.__streams.forEach(stream => stream.dispatchEvent(new Event(event))), name);
 const wait = ms => page.waitForTimeout(ms);
 try {
@@ -63,6 +64,22 @@ try {
   });
   await page.reload();
   await page.getByText("Свет в гостиной", { exact: true }).waitFor();
+  for (const [label, path] of [["Сторонние Matter", "/controller"], ["Подключение Matter", "/commissioning"], ["MQTT-топики", "/mqtt"]]) {
+    await nav(label);
+    assert.equal(new URL(page.url()).pathname, path);
+    assert.equal(await navLink(label).getAttribute("aria-current"), "page");
+    const response = await page.reload();
+    assert.equal(response?.status(), 200);
+    await page.getByRole("heading", { name: label, exact: true }).waitFor();
+  }
+  await page.getByRole("link", { name: "Matter Bridge — Устройства" }).click();
+  assert.equal(new URL(page.url()).pathname, "/");
+  await page.getByRole("heading", { name: "Устройства", exact: true }).waitFor();
+  await page.goBack();
+  await page.getByRole("heading", { name: "MQTT-топики", exact: true }).waitFor();
+  await page.goForward();
+  await page.getByRole("heading", { name: "Устройства", exact: true }).waitFor();
+  check("Section URLs survive reload, logo opens Devices, and browser history restores sections");
   for (const theme of ["dark", "light"]) {
     await page.getByLabel("Тема интерфейса").selectOption(theme);
     for (const [label, slug] of [["Устройства", "devices"], ["Сторонние Matter", "controller"], ["MQTT-топики", "mqtt"], ["Подключение Matter", "commissioning"]]) {
@@ -156,7 +173,7 @@ try {
   await page.getByRole("button", { name: "Развернуть меню", exact: true }).click();
   await page.getByLabel("Тема интерфейса").selectOption("system");
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
-  assert.equal(await page.locator("html").getAttribute("data-theme"), "light");
+  await page.locator('html[data-theme="light"]').waitFor();
   await page.setViewportSize({ width: 390, height: 844 });
   for (const [label, slug] of [["Устройства", "devices"], ["Сторонние Matter", "controller"], ["MQTT-топики", "mqtt"], ["Подключение Matter", "commissioning"]]) {
     await nav(label); await wait(150);
