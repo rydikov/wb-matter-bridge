@@ -37,7 +37,13 @@ try {
   let topics = Array.from({ length: 32 }, (_, i) => ({ topic: `/devices/${["wb-msw-v4_21", "wb-mr6c_37", "wb-mdm3_11", "wb-map3e_42"][Math.floor(i / 8)]}/controls/${["Temperature", "Humidity", "CO2", "Illuminance", "Noise", "Input 1", "Input 2", "Supply Voltage"][i % 8]}`, value: ["23.6", "42.8", "612", "320", "28.4", "0", "1", "24.1"][i % 8], metadata: { title: { ru: ["Температура в гостиной", "Относительная влажность", "Уровень CO₂", "Освещённость", "Уровень шума", "Дискретный вход 1", "Дискретный вход 2", "Напряжение питания"][i % 8] }, type: i % 8 === 0 ? "temperature" : "value", readonly: i % 3 !== 0 }, updatedAt: fixtureTime, ...(i === 10 ? { error: "r" } : {}) }));
   let draft = { devices: [
     ["Свет в гостиной", "Гостиная", "on_off_light"], ["Подсветка кухни", "Кухня", "dimmable_light"], ["Климат в спальне", "Спальня", "environment_sensor"], ["Тёплый пол", "Ванная", "heating_thermostat"], ["Шторы в кабинете", "Кабинет", "window_covering"], ["Розетка у окна", "Гостиная", "on_off_outlet"]
-  ].map(([name, room, type], i) => ({ id: `fixture-${i}`, name, room, type, endpointId: i + 2, attributes: { onOff: { stateTopic: topics[i].topic, commandTopic: `${topics[i].topic}/on`, valueType: "boolean" } } })), configRevision: 12, draftRevision: 14, dirty: false };
+  ].map(([name, room, type], i) => ({
+    id: `fixture-${i}`, name, room, type, endpointId: i + 2,
+    attributes: {
+      onOff: { stateTopic: topics[i].topic, commandTopic: `${topics[i].topic}/on`, valueType: "boolean" },
+      ...(type === "dimmable_light" ? { level: { stateTopic: topics[7].topic, commandTopic: `${topics[7].topic}/on`, valueType: "number" } } : {}),
+    },
+  })), configRevision: 12, draftRevision: 14, dirty: false };
   let controller = { started: true, busy: false, devices: [{ id: "fixture-node", name: "Торшер в гостиной", mqttId: "matter_a31f", connected: true, controls: [{ id: "ep1_on", endpoint: 1, name: "Питание", type: "switch", readonly: false, reachable: true, value: "1", stateTopic: "/devices/matter_a31f/controls/ep1_on", commandTopic: "/devices/matter_a31f/controls/ep1_on/on" }, { id: "ep1_level", endpoint: 1, name: "Яркость", type: "range", readonly: false, reachable: true, value: "65", min: 0, max: 100, units: "%", stateTopic: "/devices/matter_a31f/controls/ep1_level", commandTopic: "/devices/matter_a31f/controls/ep1_level/on" }] }] };
   let topicRequests = 0; let statusRequests = 0; let fail = false; let saveFail = false; let applied = 0;
   const mutations = [];
@@ -64,6 +70,19 @@ try {
   });
   await page.reload();
   await page.getByText("Свет в гостиной", { exact: true }).waitFor();
+  const light = page.getByRole("row").filter({ hasText: "Свет в гостиной" });
+  await light.getByText("Температура в гостиной", { exact: true }).waitFor();
+  await light.getByText(topics[0].topic, { exact: true }).waitFor();
+  await light.getByText(`${topics[0].topic}/on`, { exact: true }).waitFor();
+  await light.getByText("23.6", { exact: true }).waitFor();
+  const dimmer = page.getByRole("row").filter({ hasText: "Подсветка кухни" });
+  assert.equal(await dimmer.locator(".device-binding").count(), 2);
+  await dimmer.getByText("Яркость", { exact: true }).waitFor();
+  await dimmer.getByText("24.1", { exact: true }).waitFor();
+  topics[0] = { ...topics[0], value: "0" };
+  await emit("mqtt.topic");
+  await light.getByText("0", { exact: true }).waitFor();
+  check("Devices display names, paths and live state for each configured MQTT binding");
   for (const [label, path] of [["Сторонние Matter", "/controller"], ["Подключение Matter", "/commissioning"], ["MQTT-топики", "/mqtt"]]) {
     await nav(label);
     assert.equal(new URL(page.url()).pathname, path);
@@ -126,6 +145,9 @@ try {
   await screenshot("editor-dark");
   await page.getByRole("button", { name: "Сохранить в черновик" }).click();
   await page.getByText("Тестовая лампа", { exact: true }).waitFor();
+  const newDevice = page.getByRole("row").filter({ hasText: "Тестовая лампа" });
+  await newDevice.getByText("/devices/test/controls/on", { exact: true }).waitFor();
+  await newDevice.locator(".device-binding").getByText("Нет данных", { exact: true }).waitFor();
   await page.getByRole("button", { name: "Удалить Свет в гостиной", exact: true }).click();
   await page.getByRole("button", { name: "Удалить из черновика", exact: true }).click();
   await page.getByRole("button", { name: "Проверить и применить" }).click();
