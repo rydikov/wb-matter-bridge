@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type MouseEvent } from "reac
 import { Activity, Boxes, Cable, Check, ChevronRight, CircleDot, Cpu, House, Lightbulb, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Pencil, Plus, Radio, Search, Sun, Thermometer, Trash2, Unplug, Blinds, Waves, type LucideIcon } from "lucide-react";
 import { MqttPage } from "./MqttPage";
 import { EmptyState, Loading, Modal, PageHeader, StatusDot, readPreference, savePreference, useDialog, CopyButton } from "./ui";
-import { isReadonly, mqttTitle } from "./mqttModel";
+import { isReadonly } from "./mqttModel";
 import { useBridgeData } from "./useBridgeData";
 import QRCode from "qrcode";
 import { deviceTemplates, templateFor, type AttributeDefinition } from "../shared/deviceTemplates";
@@ -157,40 +157,42 @@ function DevicesPage(props: {
       <div><button className="button ghost" disabled={props.busy} onClick={props.onDiscard}>Отменить</button><button className="button accent" disabled={props.busy} onClick={props.onApply}>Проверить и применить</button></div>
     </div>}
     {!props.draft ? <div className="empty"><p>Данные устройств ещё не загружены.</p></div> : !devices.length ? <EmptyState icon={Boxes} title="Пока нет Matter-устройств"><button className="button primary" onClick={props.onCreate}><Plus size={16} />Создать первое устройство</button></EmptyState>
-      : <section className="panel"><div className="panel-toolbar"><div className="search-field"><Search size={16} /><input aria-label="Поиск устройств" placeholder="Найти устройство или помещение…" value={search} onChange={event => setSearch(event.target.value)} /></div><span className="muted-text">{visible.length} устройств</span></div><div className="table-overflow"><table className="device-table"><thead><tr><th>Устройство</th><th>Тип</th><th>Endpoint</th><th>Атрибуты</th><th>Состояние</th><th><span className="sr-only">Действия</span></th></tr></thead><tbody>
+      : <section className="panel"><div className="panel-toolbar"><div className="search-field"><Search size={16} /><input aria-label="Поиск устройств" placeholder="Найти устройство или помещение…" value={search} onChange={event => setSearch(event.target.value)} /></div><span className="muted-text">{visible.length} устройств</span></div><div className="table-overflow"><table className="device-table"><thead><tr><th>Устройство</th><th>Тип</th><th>Endpoint</th><th>Атрибуты</th><th>Состояние</th><th><span className="sr-only">Действия</span></th></tr></thead>
         {visible.map(device => {
           const template = templateFor(device.type);
           const bindings = Object.entries(device.attributes);
           const health = deviceHealth(device, byTopic);
           const Icon = iconFor(device.type);
-          return <tr key={device.id}>
-            <td className="device-cell">
-              <span className="device-name"><span className="device-icon"><Icon size={18} /></span><span><strong>{device.name}</strong>{device.room && <small>{device.room}</small>}</span></span>
-              {bindings.length > 0 && <ul className="device-bindings" aria-label="MQTT-топики">
-                {bindings.map(([key, binding]) => {
-                  const label = template.attributes.find(attribute => attribute.key === key)?.label ?? key;
-                  const topic = byTopic.get(binding.stateTopic);
-                  const title = topic && mqttTitle(topic, "");
-                  return <li className="device-binding" key={key}>
-                    <div className="device-binding-summary">
-                      <span>{label}</span>
-                      {topic?.value === undefined ? <span className="muted-text">Нет данных</span> : <code className="device-binding-value">{topic.value === "" ? '""' : topic.value}</code>}
-                    </div>
-                    {title && title !== label && <span className="device-binding-title">{title}</span>}
-                    {binding.stateTopic && <code className="device-binding-topic">{binding.stateTopic}</code>}
-                    {binding.commandTopic && <div className="device-binding-command">Команда <code>{binding.commandTopic}</code></div>}
-                  </li>;
-                })}
-              </ul>}
-            </td>
-            <td>{template.label}</td>
-            <td className="mono">{device.endpointId === null ? <span className="muted-text">Не назначен</span> : <span className="endpoint-id">{device.endpointId}</span>}</td>
-            <td className="mono">{bindings.length}</td>
-            <td><div className="device-status"><span className={`pill ${health.ok && props.mqttConnected ? "ok" : "warn"}`}>{props.mqttConnected ? health.label : "MQTT недоступен"}</span>{device.endpointId !== null && <span className={`pill ${props.matterStarted ? "ok" : "warn"}`}>{props.matterStarted ? "Matter" : "Matter недоступен"}</span>}</div></td>
-            <td><span className="row-actions"><button className="icon-button" disabled={props.busy} title={`Редактировать ${device.name}`} aria-label={`Редактировать ${device.name}`} onClick={() => props.onEdit(device)}><Pencil size={15} /></button><button className="icon-button danger" disabled={props.busy} title={`Удалить ${device.name}`} aria-label={`Удалить ${device.name}`} onClick={() => props.onDelete(device)}><Trash2 size={15} /></button></span></td>
-          </tr>;
+          return <tbody key={device.id}>
+            <tr className="device-row">
+              <td><span className="device-name"><span className="device-icon"><Icon size={18} /></span><span><strong>{device.name}</strong>{device.room && <small>{device.room}</small>}</span></span></td>
+              <td>{template.label}</td>
+              <td className="mono">{device.endpointId === null ? <span className="muted-text">Не назначен</span> : <span className="endpoint-id">{device.endpointId}</span>}</td>
+              <td className="mono">{bindings.length}</td>
+              <td><div className="device-status"><span className={`pill ${health.ok && props.mqttConnected ? "ok" : "warn"}`}>{props.mqttConnected ? health.label : "MQTT недоступен"}</span>{device.endpointId !== null && <span className={`pill ${props.matterStarted ? "ok" : "warn"}`}>{props.matterStarted ? "Matter" : "Matter недоступен"}</span>}</div></td>
+              <td><span className="row-actions"><button className="icon-button" disabled={props.busy} title={`Редактировать ${device.name}`} aria-label={`Редактировать ${device.name}`} onClick={() => props.onEdit(device)}><Pencil size={15} /></button><button className="icon-button danger" disabled={props.busy} title={`Удалить ${device.name}`} aria-label={`Удалить ${device.name}`} onClick={() => props.onDelete(device)}><Trash2 size={15} /></button></span></td>
+            </tr>
+            {bindings.length > 0 && <tr className="device-bindings-row"><td colSpan={6}>
+              <div className="device-bindings">
+                <table aria-label="MQTT-топики">
+                  <thead className="sr-only"><tr><th scope="col">Атрибут</th><th scope="col">State topic</th><th scope="col">Значение</th></tr></thead>
+                  <tbody>
+                    {bindings.map(([key, binding]) => {
+                      const label = template.attributes.find(attribute => attribute.key === key)?.label ?? key;
+                      const value = byTopic.get(binding.stateTopic)?.value;
+                      return <tr className="device-binding" key={key}>
+                        <th scope="row">{label}</th>
+                        <td className="device-binding-topic"><code>{binding.stateTopic || "—"}</code></td>
+                        <td className="device-binding-value">{value === undefined ? <span className="muted-text">Нет данных</span> : <code>{value === "" ? '""' : value}</code>}</td>
+                      </tr>;
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </td></tr>}
+          </tbody>;
         })}
-        </tbody></table></div>{!visible.length && <EmptyState icon={Search} title="Устройства не найдены" />}</section>}
+        </table></div>{!visible.length && <EmptyState icon={Search} title="Устройства не найдены" />}</section>}
 
   </>;
 }

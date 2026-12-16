@@ -1,14 +1,14 @@
 import type { MqttTopicInfo } from "../shared/types";
 export type TopicFilter = "all" | "errors" | "readonly" | "writable" | "waiting";
 export type TopicSort = "topic" | "description" | "value" | "status" | "updatedAt";
-export function mqttTitle(topic: MqttTopicInfo, fallback?: string): string {
+export function mqttTitle(topic: MqttTopicInfo): string {
   const title = topic.metadata.title;
   if (title && typeof title === "object") {
     const localized = title as Record<string, unknown>;
     if (typeof localized.ru === "string") return localized.ru;
     if (typeof localized.en === "string") return localized.en;
   }
-  return typeof title === "string" ? title : fallback ?? String(topic.metadata.type ?? "WB control");
+  return typeof title === "string" ? title : String(topic.metadata.type ?? "WB control");
 }
 export function isReadonly(topic: MqttTopicInfo) { return topic.metadata.readonly === true || topic.metadata.readonly === "1"; }
 export function topicStatus(topic: MqttTopicInfo) { return topic.error ? `Ошибка ${topic.error}` : topic.value === undefined ? "Нет данных" : "OK"; }

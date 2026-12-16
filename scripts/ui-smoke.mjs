@@ -18,13 +18,14 @@ const check = (name, extra = {}) => { results.push({ name, ...extra }); console.
 const screenshot = name => page.screenshot({ path: `${output}/${name}.png`, fullPage: true });
 const navLink = label => page.getByRole("navigation").getByRole("link", { name: label, exact: true });
 const nav = label => navLink(label).click();
+const deviceGroup = name => page.locator(".device-table > tbody").filter({ has: page.getByText(name, { exact: true }) });
 const emit = name => page.evaluate(event => window.__streams.forEach(stream => stream.dispatchEvent(new Event(event))), name);
 const wait = ms => page.waitForTimeout(ms);
 try {
   await page.goto(baseURL);
   await page.getByRole("button", { name: "Создать устройство", exact: true }).waitFor({ state: "visible" });
   await page.waitForFunction(() => !document.querySelector('button.button.primary')?.disabled);
-  assert.equal(await page.locator(".device-table tbody tr").count(), 11);
+  assert.equal(await page.locator(".device-table .device-row").count(), 11);
   check("Production server renders real isolated runtime: 11 device types");
   await page.addInitScript(() => {
     window.__streams = [];
@@ -70,19 +71,18 @@ try {
   });
   await page.reload();
   await page.getByText("Свет в гостиной", { exact: true }).waitFor();
-  const light = page.getByRole("row").filter({ hasText: "Свет в гостиной" });
-  await light.getByText("Температура в гостиной", { exact: true }).waitFor();
-  await light.getByText(topics[0].topic, { exact: true }).waitFor();
-  await light.getByText(`${topics[0].topic}/on`, { exact: true }).waitFor();
-  await light.getByText("23.6", { exact: true }).waitFor();
-  const dimmer = page.getByRole("row").filter({ hasText: "Подсветка кухни" });
-  assert.equal(await dimmer.locator(".device-binding").count(), 2);
-  await dimmer.getByText("Яркость", { exact: true }).waitFor();
-  await dimmer.getByText("24.1", { exact: true }).waitFor();
+  const light = deviceGroup("Свет в гостиной");
+  const lightBinding = light.getByRole("table", { name: "MQTT-топики" }).locator(".device-binding");
+  assert.deepEqual(await lightBinding.locator(":scope > *").allTextContents(), ["Состояние", topics[0].topic, "23.6"]);
+  const dimmer = deviceGroup("Подсветка кухни");
+  assert.equal(await dimmer.locator(".device-row + .device-bindings-row").count(), 1);
+  const dimmerBindings = dimmer.locator(".device-binding");
+  assert.equal(await dimmerBindings.count(), 2);
+  assert.deepEqual(await dimmerBindings.last().locator(":scope > *").allTextContents(), ["Яркость", topics[7].topic, "24.1"]);
   topics[0] = { ...topics[0], value: "0" };
   await emit("mqtt.topic");
   await light.getByText("0", { exact: true }).waitFor();
-  check("Devices display names, paths and live state for each configured MQTT binding");
+  check("Devices display only the attribute, State topic and live value for each MQTT binding");
   for (const [label, path] of [["Сторонние Matter", "/controller"], ["Подключение Matter", "/commissioning"], ["MQTT-топики", "/mqtt"]]) {
     await nav(label);
     assert.equal(new URL(page.url()).pathname, path);
@@ -145,7 +145,7 @@ try {
   await screenshot("editor-dark");
   await page.getByRole("button", { name: "Сохранить в черновик" }).click();
   await page.getByText("Тестовая лампа", { exact: true }).waitFor();
-  const newDevice = page.getByRole("row").filter({ hasText: "Тестовая лампа" });
+  const newDevice = deviceGroup("Тестовая лампа");
   await newDevice.getByText("/devices/test/controls/on", { exact: true }).waitFor();
   await newDevice.locator(".device-binding").getByText("Нет данных", { exact: true }).waitFor();
   await page.getByRole("button", { name: "Удалить Свет в гостиной", exact: true }).click();
