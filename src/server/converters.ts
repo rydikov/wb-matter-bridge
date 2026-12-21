@@ -122,6 +122,12 @@ export function xyToRgb(x: number, y: number, brightness = 100): RgbValue {
 
 export function toMatterTemperature(celsius: number): number { return Math.round(celsius * 100); }
 export function fromMatterTemperature(value: number): number { return value / 100; }
+// Lighting CurrentLevel starts at 1. OnOff carries the switched-off state.
+export function toMatterLightLevel(percent: number): number {
+  const level = Math.round((percent / 100) * 254);
+  return level === 0 ? 1 : level;
+}
+
 export function toMatterPercent(value: number): number { return Math.round(clamp(value, 0, 100) * 100); }
 export function fromMatterPercent(value: number): number { return value / 100; }
 export function kelvinToMired(kelvin: number): number { return Math.round(1_000_000 / kelvin); }

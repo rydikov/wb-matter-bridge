@@ -32,6 +32,7 @@ import {
   kelvinToMired,
   miredToKelvin,
   rgbToXy,
+  toMatterLightLevel,
   toMatterPercent,
   toMatterTemperature,
   xyToRgb,
@@ -331,7 +332,7 @@ export class MatterService {
     try {
       switch (key) {
         case "onOff": await endpoint.setStateOf("onOff", { onOff: Boolean(value) }); break;
-        case "level": await endpoint.setStateOf("levelControl", { currentLevel: Math.round((Number(value) / 100) * 254) }); break;
+        case "level": await endpoint.setStateOf("levelControl", { currentLevel: toMatterLightLevel(Number(value)) }); break;
         case "rgb": {
           const xy = rgbToXy(value as RgbValue);
           await endpoint.setStateOf("colorControl", { currentX: Math.round(xy.x * 0xfeff), currentY: Math.round(xy.y * 0xfeff) });

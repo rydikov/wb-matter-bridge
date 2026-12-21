@@ -9,6 +9,7 @@ import {
   parseRgb,
   rgbToHsv,
   rgbToXy,
+  toMatterLightLevel,
   xyToRgb,
 } from "./converters.js";
 
@@ -37,6 +38,14 @@ describe("MQTT value converters", () => {
     const roundTrip = xyToRgb(xy.x, xy.y, 82);
     expect(roundTrip.b).toBeGreaterThan(roundTrip.r);
     expect(roundTrip.b).toBeGreaterThan(roundTrip.g);
+  });
+
+  it("maps a switched-off WB light to a valid Matter current level", () => {
+    const binding: AttributeBinding = { stateTopic: "/state", valueType: "number", converter: { min: 0, max: 100 } };
+    expect(toMatterLightLevel(Number(decodeMqttValue("0.000", binding)))).toBe(1);
+    expect(toMatterLightLevel(0.1)).toBe(1);
+    expect(toMatterLightLevel(50)).toBe(127);
+    expect(toMatterLightLevel(100)).toBe(254);
   });
 
   it("converts Kelvin and mired", () => {
